@@ -63,10 +63,9 @@ export function buildStyle(): StyleSpecification {
       id: 'countries-fill', type: 'fill', source: 'countries',
       paint: {
         'fill-color': countryFill,
-        'fill-opacity': ['case',
-          ['==', ['global-state', 'focus'], ''], 0.95,
-          ['==', ['get', 'id'], ['global-state', 'focus']], 0.95,
-          0.45],
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'],
+          5, ['case', ['==', ['global-state', 'focus'], ''], 0.95, ['==', ['get', 'id'], ['global-state', 'focus']], 0.95, 0.45],
+          10, ['case', ['==', ['global-state', 'focus'], ''], 0.4, ['==', ['get', 'id'], ['global-state', 'focus']], 0.4, 0.2]],
       },
     }, ['geografia']),
     L({
@@ -97,10 +96,9 @@ export function buildStyle(): StyleSpecification {
       id: 'admin1-fill', type: 'fill', source: 'admin1',
       paint: {
         'fill-color': ['get', 'c'],
-        'fill-opacity': ['case',
-          ['==', ['feature-state', 'quiz'], 'ok'], 0.95,
-          ['==', ['feature-state', 'quiz'], 'bad'], 0.95,
-          ['boolean', ['feature-state', 'hover'], false], 0.95, 0.82],
+        'fill-opacity': ['interpolate', ['linear'], ['zoom'],
+          6, ['case', ['==', ['feature-state', 'quiz'], 'ok'], 0.95, ['==', ['feature-state', 'quiz'], 'bad'], 0.95, ['boolean', ['feature-state', 'hover'], false], 0.95, 0.82],
+          10, ['case', ['boolean', ['feature-state', 'hover'], false], 0.5, 0.3]],
       },
     }, ['geografia']),
     L({ id: 'admin1-quiz', type: 'fill', source: 'admin1', paint: {
@@ -108,6 +106,9 @@ export function buildStyle(): StyleSpecification {
       'fill-opacity': ['case', ['==', ['feature-state', 'quiz'], 'ok'], 0.9, ['==', ['feature-state', 'quiz'], 'bad'], 0.9, 0],
     } }, ['geografia', 'satelite', 'fisico']),
     L({ id: 'admin1-line', type: 'line', source: 'admin1', paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 0.6, 8, 2] } }, ['geografia', 'satelite', 'fisico', 'noche']),
+
+    L({ id: 'admin2-hit', type: 'fill', source: 'admin2', paint: { 'fill-color': '#ffffff', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.3, 0] } }, ['geografia', 'satelite', 'fisico']),
+    L({ id: 'admin2-line', type: 'line', source: 'admin2', paint: { 'line-color': '#1f2937', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.4, 9, 1.2], 'line-opacity': 0.55, 'line-dasharray': [3, 2] } }, ['geografia', 'satelite', 'fisico']),
 
     // ---- Ríos
     L({
@@ -302,6 +303,12 @@ export function buildStyle(): StyleSpecification {
       layout: { 'text-field': ['get', 'name'], 'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 2, 9, 7, 13], 'text-max-width': 7 },
       paint: { 'text-color': '#1f2937', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 },
     }, ['geografia', 'satelite', 'fisico'], true),
+    L({
+      id: 'admin2-labels', type: 'symbol', source: 'admin2-labels', minzoom: 5,
+      layout: { 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 9, 9, 12], 'text-max-width': 6 },
+      paint: { 'text-color': '#374151', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1.2 },
+    }, ['geografia', 'satelite', 'fisico'], true),
+
     // ---- Marcadores y juego (siempre arriba)
     L({
       id: 'pins', type: 'circle', source: 'pins',
@@ -377,6 +384,8 @@ export function buildStyle(): StyleSpecification {
       hist: { type: 'geojson', data: EMPTY, generateId: true, attribution: '<a href="https://github.com/aourednik/historical-basemaps">historical-basemaps</a>' },
       admin1: { type: 'geojson', data: EMPTY, promoteId: 'key', attribution: '<a href="https://www.geoboundaries.org">geoBoundaries</a>' },
       'admin1-labels': { type: 'geojson', data: EMPTY },
+      admin2: { type: 'geojson', data: EMPTY, promoteId: 'key' },
+      'admin2-labels': { type: 'geojson', data: EMPTY },
       'admin1-capitals': { type: 'geojson', data: EMPTY },
       pins: { type: 'geojson', data: EMPTY },
       'quiz-line': { type: 'geojson', data: EMPTY },

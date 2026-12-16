@@ -327,8 +327,9 @@ export function queryBox(point: { x: number; y: number }, layers: string[], pad 
   return map.queryRenderedFeatures([[point.x - pad, point.y - pad], [point.x + pad, point.y + pad]], { layers: existing })
 }
 
-const HOVER_LAYERS = ['admin1-fill', 'hist-fill', 'countries-hit', 'regions-hit', 'marine-hit']
+const HOVER_LAYERS = ['admin2-hit', 'admin1-fill', 'hist-fill', 'countries-hit', 'regions-hit', 'marine-hit']
 const HOVER_SOURCE: Record<string, string> = {
+  'admin2-hit': 'admin2',
   'admin1-fill': 'admin1', 'hist-fill': 'hist', 'countries-hit': 'countries', 'regions-hit': 'regions', 'marine-hit': 'marine',
 }
 let hovered: { source: string; id: string | number } | null = null

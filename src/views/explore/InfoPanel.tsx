@@ -27,6 +27,8 @@ export function InfoPanel() {
     setData('admin1', null)
     setData('admin1-labels', null)
     setData('admin1-capitals', null)
+    setData('admin2', null)
+    setData('admin2-labels', null)
     setData('pins', null)
   }, [openPanel])
   if (!panel) return null

@@ -4,7 +4,7 @@ import { elevationAt } from '../../lib/elevation'
 import { conceptForTypes, itemTypes } from '../../lib/landforms'
 import { CONCEPT_BY_ID } from '../../data/landforms'
 import { countryAt, fmtCoord, loadCountries } from '../../lib/geo'
-import { geosearch } from '../../lib/wiki'
+import { geosearch, searchFullText } from '../../lib/wiki'
 import { capitalize, fmtInt, fmtKm } from '../../lib/text'
 import { flyTo, pulseAt } from '../../map/core'
 import { play } from '../../lib/sound'
@@ -21,7 +21,11 @@ export function FeaturePanel({ panel }: { panel: FeatureState }) {
     [panel.concept, types],
   )
   const { data: country } = useAsync(async () => countryAt(await loadCountries(), lng, lat), [lng, lat])
-  const { data: nearby } = useAsync(() => (panel.wikiTitle ? Promise.resolve([]) : geosearch(lat, lng, 10000, 8)), [lng, lat, panel.wikiTitle])
+  const { data: wikiTitle } = useAsync(
+    async () => panel.wikiTitle ?? (panel.wikiSearch ? ((await searchFullText(panel.wikiSearch, 1))[0]?.title ?? null) : null),
+    [panel.wikiTitle, panel.wikiSearch],
+  )
+  const { data: nearby } = useAsync(() => (panel.wikiTitle || panel.wikiSearch ? Promise.resolve([]) : geosearch(lat, lng, 10000, 8)), [lng, lat, panel.wikiTitle])
 
   return (
     <div className="space-y-4">
@@ -58,9 +62,9 @@ export function FeaturePanel({ panel }: { panel: FeatureState }) {
         <Fact label="Coordenadas" icon="📍">{fmtCoord(panel.lngLat)}</Fact>
       </div>
 
-      {panel.wikiTitle && <WikiCard title={panel.wikiTitle} compact />}
+      {wikiTitle && <WikiCard title={wikiTitle} compact />}
 
-      {!panel.wikiTitle && (
+      {!panel.wikiTitle && !panel.wikiSearch && (
         <div>
           <SectionTitle emoji="🧭">Qué hay cerca</SectionTitle>
           {!nearby && <Spinner />}

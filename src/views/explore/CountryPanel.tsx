@@ -4,7 +4,7 @@ import { ErrorNote, Fact, Spinner, Tabs, useAsync, WikiCard } from '../../compon
 import { fitBoundsOf, flagUrl, hasFlag, loadCountries } from '../../lib/geo'
 import { countryFacts } from '../../lib/wikidata'
 import { curiositiesFor } from '../../lib/curiosities'
-import { kindLabel, loadAdmin1 } from '../../lib/admin1'
+import { kindLabel, loadAdmin1, loadAdmin2In, type Province } from '../../lib/admin1'
 import { capitalize, fmtArea, fmtInt, fmtPopulation, fmtWikidataDate } from '../../lib/text'
 import { play } from '../../lib/sound'
 import { fitBounds, flyTo, focusCountry, pulseAt, selectCountry, setData } from '../../map/core'
@@ -207,6 +207,8 @@ function Provinces({ id, provinceKey }: { id: string; provinceKey?: string }) {
     setData('admin1', data.shapes)
     setData('admin1-labels', data.labels)
     setData('admin1-capitals', data.capitals)
+    setData('admin2', null)
+    setData('admin2-labels', null)
     void focusCountry(id)
     const b = idx?.bounds.get(id)
     if (b && !provinceKey) void fitBounds(fitBoundsOf(b), { sound: false })
@@ -250,6 +252,7 @@ function Provinces({ id, provinceKey }: { id: string; provinceKey?: string }) {
           )}
           {selected.population && <Fact label="Población" icon="👥">{fmtPopulation(selected.population)}</Fact>}
         </div>
+        <Districts iso3={f!.properties.iso3} province={selected} />
         <WikiCard title={selected.article ?? selected.name} compact />
       </div>
     )
@@ -284,6 +287,56 @@ function Provinces({ id, provinceKey }: { id: string; provinceKey?: string }) {
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/** Departamentos / partidos / condados de una provincia (segundo nivel, a pedido). */
+function Districts({ iso3, province }: { iso3: string; province: Province }) {
+  const [show, setShow] = useState(false)
+  const openPanel = useStore((s) => s.openPanel)
+  const { data, loading } = useAsync(() => (show ? loadAdmin2In(iso3, province) : Promise.resolve(null)), [show, province.key])
+  useEffect(() => {
+    if (!data) return
+    // Quedan en el mapa mientras se mira un departamento; se borran al cerrar el panel o cambiar de país.
+    setData('admin2', data.shapes)
+    setData('admin2-labels', data.labels)
+  }, [data])
+  if (!show)
+    return (
+      <button
+        className="btn-ghost w-full"
+        onClick={() => {
+          play('click')
+          setShow(true)
+        }}
+      >
+        🔎 Ver sus divisiones internas (departamentos, partidos…)
+      </button>
+    )
+  if (loading) return <Spinner label="Buscando divisiones internas…" />
+  if (!data?.items.length) return <p className="text-sm text-slate-400">geoBoundaries no tiene divisiones internas para esta zona.</p>
+  return (
+    <div className="animate-fade-up">
+      <p className="mb-1.5 text-xs uppercase tracking-wide text-slate-400">
+        {data.items.length} divisiones internas · geoBoundaries
+      </p>
+      <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+        {data.items.map((d) => (
+          <button
+            key={d.key}
+            onClick={() => {
+              play('open')
+              void flyTo(d.center, 9)
+              void pulseAt(d.center)
+              openPanel({ kind: 'feature', title: d.name, subtitle: province.name, wikiSearch: `${d.name} ${province.name}`, lngLat: d.center, depth: true })
+            }}
+            className="chip bg-white/5 text-slate-200 hover:bg-mar/20"
+          >
+            {d.name}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }

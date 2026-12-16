@@ -56,6 +56,14 @@ function commonKind(subs: Subdivision[]): string {
   return Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
 }
 
+/** d3 trabaja sobre la esfera y usa el sentido de los anillos para saber qué es "adentro": si un
+ * polígono viene al revés, lo interpreta como todo el planeta menos ese polígono. Lo damos vuelta. */
+export function rewindForD3<G extends Polygon | MultiPolygon>(geometry: G): G {
+  const fix = (rings: number[][][]) => (geoArea({ type: 'Polygon', coordinates: rings }) > 2 * Math.PI ? rings.map((r) => r.slice().reverse()) : rings)
+  if (geometry.type === 'Polygon') return { ...geometry, coordinates: fix(geometry.coordinates) }
+  return { ...geometry, coordinates: (geometry as MultiPolygon).coordinates.map(fix) } as G
+}
+
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function stripKind(name: string, kind: string): string {
@@ -188,7 +196,9 @@ export async function loadAdmin1(iso3: string, qid: string): Promise<Admin1Data 
     cachedJson<FeatureCollection<Polygon | MultiPolygon, { shapeName: string; shapeISO?: string }>>(url, { ttl: 60 * DAY }),
     qid ? subdivisions(qid).catch(() => [] as Subdivision[]) : Promise.resolve([] as Subdivision[]),
   ])
-  const feats = raw.features.filter((f) => f.geometry && (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon'))
+  const feats = raw.features
+    .filter((f) => f.geometry && (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon'))
+    .map((f) => ({ ...f, geometry: rewindForD3(f.geometry) }))
   const kind = commonKind(subs)
   // Primero por código ISO 3166-2 (lo más seguro), después por nombre.
   const byIso = new Map(subs.filter((s) => s.iso).map((s) => [s.iso!.toUpperCase(), s]))
@@ -242,5 +252,51 @@ export async function loadAdmin1(iso3: string, qid: string): Promise<Admin1Data 
     labels,
     capitals,
     kind,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Segundo nivel (departamentos, partidos, condados…) dentro de una provincia
+
+export interface Admin2 {
+  key: string
+  name: string
+  center: [number, number]
+}
+
+export interface Admin2Data {
+  items: Admin2[]
+  shapes: FeatureCollection
+  labels: FeatureCollection
+  kind: string // como lo llama geoBoundaries ("departments", "Counties"…)
+}
+
+/** Divisiones de segundo nivel que caen dentro de una provincia (se pide solo cuando hace falta). */
+export async function loadAdmin2In(iso3: string, province: Province): Promise<Admin2Data | null> {
+  type Meta = { simplifiedGeometryGeoJSON?: string; boundaryCanonical?: string }
+  let meta: Meta
+  try {
+    meta = await cachedJson<Meta>(`https://www.geoboundaries.org/api/current/gbOpen/${iso3}/ADM2/`, { ttl: 30 * DAY })
+  } catch {
+    return null
+  }
+  if (!meta.simplifiedGeometryGeoJSON) return null
+  const raw = await cachedJson<FeatureCollection<Polygon | MultiPolygon, { shapeName: string }>>(meta.simplifiedGeometryGeoJSON, { ttl: 60 * DAY })
+  const inside = raw.features
+    .filter((f) => f.geometry && (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon'))
+    .map((f) => ({ ...f, geometry: rewindForD3(f.geometry) }))
+    .filter((f) => geoContains(province.feature, labelPoint(f)))
+  const items: Admin2[] = inside
+    .map((f, i) => ({ key: `${province.key}-${i}`, name: f.properties.shapeName, center: labelPoint(f) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  const byIndex = inside.map((f, i) => ({ ...f, properties: { key: `${province.key}-${i}`, name: f.properties.shapeName } }))
+  return {
+    items,
+    shapes: { type: 'FeatureCollection', features: byIndex },
+    labels: {
+      type: 'FeatureCollection',
+      features: items.map((it) => ({ type: 'Feature', properties: { name: it.name, key: it.key }, geometry: { type: 'Point', coordinates: it.center } })),
+    },
+    kind: meta.boundaryCanonical ?? '',
   }
 }

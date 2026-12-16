@@ -13,6 +13,7 @@ export type Panel =
       subtitle?: string
       qid?: string // ítem de Wikidata (para saber qué tipo de lugar es)
       wikiTitle?: string
+      wikiSearch?: string // si no hay título exacto, se busca en Wikipedia con este texto
       concept?: string // concepto del glosario, si ya se sabe
       lngLat: [number, number]
       depth?: boolean // mostrar altura o profundidad del punto

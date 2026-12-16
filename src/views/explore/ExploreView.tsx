@@ -83,6 +83,14 @@ export function ExploreView() {
           return
         }
 
+        const district = queryAt(e.point, ['admin2-hit'])[0]
+        if (district) {
+          const name = String(district.properties.name)
+          const prov = queryAt(e.point, ['admin1-fill'])[0]?.properties.name as string | undefined
+          void pulseAt(lngLat)
+          st.openPanel({ kind: 'feature', title: name, subtitle: prov, wikiSearch: `${name} ${prov ?? ''}`.trim(), lngLat, depth: true })
+          return
+        }
         const province = queryAt(e.point, ['admin1-fill'])[0]
         if (province && st.panel?.kind === 'country') {
           st.openPanel({ ...st.panel, tab: 'provincias', provinceKey: String(province.properties.key) })
