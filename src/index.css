@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+
+  /* Fondo "espacio" y paneles */
+  --color-ink-950: #050816;
+  --color-ink-900: #070b1a;
+  --color-ink-800: #0d1430;
+  --color-ink-700: #16204a;
+  --color-ink-600: #22306a;
+
+  /* Acentos */
+  --color-mar: #38bdf8;
+  --color-selva: #34d399;
+  --color-sol: #fbbf24;
+  --color-coral: #fb7185;
+  --color-uva: #a78bfa;
+  --color-lima: #a3e635;
+  --color-tierra: #f59e0b;
+
+  --animate-pop: pop 380ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  --animate-slide-in: slide-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  --animate-fade-up: fade-up 420ms ease-out both;
+  --animate-shake: shake 420ms ease-in-out both;
+  --animate-float: float 6s ease-in-out infinite;
+
+  @keyframes pop {
+    0% { transform: scale(0.85); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes slide-in {
+    0% { transform: translateX(24px); opacity: 0; }
+    100% { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes fade-up {
+    0% { transform: translateY(10px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-7px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(3px); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+}
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-ink-900 text-slate-100 antialiased font-sans;
+    overflow: hidden;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-uva) 45%, transparent);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+}
+
+/* Utilidades propias (Tailwind v4: @utility se puede combinar con variantes y @apply) */
+@utility glass {
+  @apply bg-ink-800/95 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/40;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100;
+}
+@utility btn-primary {
+  @apply btn bg-linear-to-r from-mar to-uva text-ink-950 hover:brightness-110 shadow-lg shadow-uva/20;
+}
+@utility btn-ghost {
+  @apply btn bg-white/5 text-slate-100 hover:bg-white/10 border border-white/10;
+}
+@utility input {
+  @apply w-full rounded-xl bg-ink-950/60 border border-white/10 px-4 py-2.5 text-slate-100 placeholder:text-slate-500 outline-none focus:border-mar/70 focus:ring-2 focus:ring-mar/25 transition;
+}
+@utility text-gradient {
+  @apply bg-linear-to-r from-mar via-uva to-coral bg-clip-text text-transparent;
+}
+@utility prose-geo {
+  & p {
+    @apply mb-3 leading-relaxed text-slate-200;
+  }
+}
+
+/* Ajustes de MapLibre para el tema oscuro */
+.maplibregl-ctrl-attrib {
+  background: rgb(5 8 22 / 0.6) !important;
+  color: rgb(203 213 225 / 0.8) !important;
+  font-size: 10px !important;
+}
+.maplibregl-ctrl-attrib a {
+  color: rgb(186 230 253 / 0.9) !important;
+}
+.maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+.maplibregl-ctrl-scale {
+  background: rgb(5 8 22 / 0.55) !important;
+  color: #e2e8f0 !important;
+  border-color: rgb(226 232 240 / 0.7) !important;
+  font-size: 11px !important;
+}
+.maplibregl-ctrl-group {
+  background: rgb(13 20 48 / 0.85) !important;
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+.maplibregl-ctrl-group button + button {
+  border-top-color: rgb(255 255 255 / 0.1) !important;
+}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) brightness(1.6);
+}
+.maplibregl-popup-content {
+  background: rgb(13 20 48 / 0.95) !important;
+  color: #e2e8f0;
+  border-radius: 14px !important;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  padding: 10px 14px !important;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
+}
+.maplibregl-popup-tip {
+  border-top-color: rgb(13 20 48 / 0.95) !important;
+  border-bottom-color: rgb(13 20 48 / 0.95) !important;
+}
+.maplibregl-popup-close-button {
+  color: #cbd5e1;
+  font-size: 18px;
+  padding: 0 6px;
+}
+.maplibregl-canvas {
+  outline: none;
+}
+
+/* Marcador con pulso */
+.geo-pulse {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--color-sol);
+  border: 3px solid white;
+  box-shadow: 0 0 0 0 rgb(251 191 36 / 0.7);
+  animation: geo-pulse 1.6s infinite;
+}
+@keyframes geo-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0.7); }
+  70% { box-shadow: 0 0 0 18px rgb(251 191 36 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* Cielo con estrellas detrás del globo */
+.stars {
+  background-color: #040713;
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, rgb(255 255 255 / 0.8), transparent 60%),
+    radial-gradient(1px 1px at 90px 120px, rgb(255 255 255 / 0.6), transparent 60%),
+    radial-gradient(1.5px 1.5px at 160px 60px, rgb(186 230 253 / 0.9), transparent 60%),
+    radial-gradient(1px 1px at 230px 180px, rgb(255 255 255 / 0.5), transparent 60%),
+    radial-gradient(1px 1px at 300px 90px, rgb(253 230 138 / 0.7), transparent 60%),
+    radial-gradient(1.2px 1.2px at 370px 220px, rgb(255 255 255 / 0.7), transparent 60%),
+    radial-gradient(1px 1px at 50px 260px, rgb(255 255 255 / 0.4), transparent 60%),
+    radial-gradient(ellipse at 50% 110%, rgb(30 58 138 / 0.45), transparent 60%),
+    radial-gradient(ellipse at 15% 10%, rgb(109 40 217 / 0.25), transparent 50%);
+  background-size: 400px 300px, 400px 300px, 400px 300px, 400px 300px, 400px 300px, 400px 300px, 400px 300px, 100% 100%, 100% 100%;
+}

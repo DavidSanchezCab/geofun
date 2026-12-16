@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import { fmtHistYear, parseHistFile } from '../history'
+import { daylightPolygon, subsolarPoint } from '../sun'
+import { lastDateFromDomains } from '../ocean'
+import { zoomFor } from '../landforms'
+import { hashKey } from '../cache'
+
+describe('mapas históricos', () => {
+  it('lee los nombres de archivo del repositorio', () => {
+    expect(parseHistFile('world_bc323.geojson')).toEqual({ year: -323, file: 'bc323' })
+    expect(parseHistFile('world_1492.geojson')).toEqual({ year: 1492, file: '1492' })
+    expect(parseHistFile('places.geojson')).toBeNull()
+    expect(parseHistFile('world_bc300.qmd')).toBeNull()
+  })
+  it('muestra años antes de Cristo', () => {
+    expect(fmtHistYear(-323)).toBe('323 a. C.')
+    expect(fmtHistYear(1500)).toBe('1500')
+  })
+})
+
+describe('sol', () => {
+  it('en el solsticio de junio, al mediodía de Greenwich, el Sol está sobre el trópico de Cáncer', () => {
+    const [lng, lat] = subsolarPoint(new Date(Date.UTC(2026, 5, 21, 12, 0, 0)))
+    expect(lat).toBeGreaterThan(23)
+    expect(lat).toBeLessThan(23.6)
+    expect(Math.abs(lng)).toBeLessThan(3)
+  })
+  it('en diciembre está iluminado el polo sur', () => {
+    const ring = daylightPolygon(new Date(Date.UTC(2026, 11, 21, 12))).geometry.coordinates[0]
+    expect(ring.some(([, lat]) => lat < -89)).toBe(true)
+  })
+})
+
+describe('NASA GIBS', () => {
+  it('toma la última fecha con datos', () => {
+    const xml = '<Domains><DimensionDomain><Domain>2002-06-01/2021-02-19/P1D,2024-07-07/2024-07-17/P5D</Domain></DimensionDomain></Domains>'
+    expect(lastDateFromDomains(xml)).toBe('2024-07-17')
+    expect(lastDateFromDomains('<Domain></Domain>')).toBeNull()
+  })
+})
+
+describe('utilidades', () => {
+  it('a más superficie, menos zoom', () => {
+    expect(zoomFor(1_000_000)).toBeLessThan(zoomFor(100))
+    expect(zoomFor()).toBe(9)
+  })
+  it('hashKey es estable y distingue textos', () => {
+    expect(hashKey('abc')).toBe(hashKey('abc'))
+    expect(hashKey('abc')).not.toBe(hashKey('abd'))
+  })
+})

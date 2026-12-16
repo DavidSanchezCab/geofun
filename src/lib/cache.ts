@@ -1,0 +1,107 @@
+// Caché de respuestas JSON en tres niveles: memoria → Cache Storage del navegador → red.
+// La idea es pedir cada dato una sola vez: mientras no venza su TTL, no se vuelve a pedir.
+// En disco solo queda lo que el navegador guarda en su caché (se puede borrar desde Ajustes).
+
+export const HOUR = 3_600_000
+export const DAY = 24 * HOUR
+
+const CACHE_NAME = 'geofun-v1'
+const STAMP = 'x-geofun-at'
+const memory = new Map<string, unknown>()
+const inflight = new Map<string, Promise<unknown>>()
+
+async function openCache(): Promise<Cache | null> {
+  try {
+    return 'caches' in globalThis ? await caches.open(CACHE_NAME) : null
+  } catch {
+    return null
+  }
+}
+
+/** Convierte cualquier clave en una URL válida para Cache Storage. */
+function cacheUrl(key: string): string {
+  return key.startsWith('http') ? key : `https://cache.geofun.local/${encodeURIComponent(key)}`
+}
+
+export interface CacheOptions {
+  /** Tiempo de vida en ms. Por defecto 7 días. */
+  ttl?: number
+  /** Clave alternativa (por ejemplo, para consultas largas). */
+  key?: string
+  init?: RequestInit
+}
+
+export async function cachedJson<T>(url: string, opts: CacheOptions = {}): Promise<T> {
+  const key = cacheUrl(opts.key ?? url)
+  if (memory.has(key)) return memory.get(key) as T
+  const pending = inflight.get(key)
+  if (pending) return pending as Promise<T>
+
+  const job = (async () => {
+    const ttl = opts.ttl ?? 7 * DAY
+    const cache = await openCache()
+    let stale: unknown = undefined
+    if (cache) {
+      const hit = await cache.match(key)
+      if (hit) {
+        const at = Number(hit.headers.get(STAMP) ?? 0)
+        const data = await hit.json().catch(() => undefined)
+        if (data !== undefined && Date.now() - at < ttl) {
+          memory.set(key, data)
+          return data
+        }
+        stale = data
+      }
+    }
+    try {
+      const res = await fetch(url, opts.init)
+      if (!res.ok) throw new Error(`HTTP ${res.status} (${new URL(url).hostname})`)
+      const text = await res.text()
+      const data = JSON.parse(text)
+      memory.set(key, data)
+      if (cache) {
+        cache
+          .put(key, new Response(text, { headers: { 'content-type': 'application/json', [STAMP]: String(Date.now()) } }))
+          .catch(() => {})
+      }
+      return data
+    } catch (err) {
+      // Sin red o servicio caído: mejor un dato viejo que nada.
+      if (stale !== undefined) {
+        memory.set(key, stale)
+        return stale
+      }
+      throw err
+    }
+  })()
+
+  inflight.set(key, job)
+  try {
+    return (await job) as T
+  } finally {
+    inflight.delete(key)
+  }
+}
+
+export async function storageUsage(): Promise<{ usedMB: number } | null> {
+  if (!navigator.storage?.estimate) return null
+  const est = await navigator.storage.estimate()
+  return { usedMB: (est.usage ?? 0) / 1_048_576 }
+}
+
+export async function clearCache(): Promise<void> {
+  memory.clear()
+  if ('caches' in globalThis) await caches.delete(CACHE_NAME)
+}
+
+/** Hash corto y estable para usar consultas largas como clave. */
+export function hashKey(text: string): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 16777619)
+    h2 = Math.imul(h2 ^ c, 2246822519)
+  }
+  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)
+}

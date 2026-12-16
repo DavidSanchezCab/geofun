@@ -1,0 +1,423 @@
+// Juegos: cada uno arma sus preguntas con datos que se consultan en el momento.
+import type { MapGeoJSONFeature } from 'maplibre-gl'
+import { geoBounds, geoCentroid } from 'd3-geo'
+import type { Feature, Geometry } from 'geojson'
+import { distanceKm, distanceToFeatureKm, fitBoundsOf, flagUrl, hasFlag, homeCountry, loadCountries, NE, type CountryFeature } from '../../lib/geo'
+import { loadAdmin1 } from '../../lib/admin1'
+import { cityRivers, famousEvents } from '../../lib/wikidata'
+import { conceptQids, examplesOf } from '../../lib/landforms'
+import { CONCEPTS, CONCEPT_BY_ID, PLAYABLE_GROUPS } from '../../data/landforms'
+import { cachedJson, DAY } from '../../lib/cache'
+import { pick, sample, shuffle } from '../../lib/text'
+import { clearFeatureFlags, fitBounds, flyTo, focusCountry, pulseAt, setData, setFeatureFlag, setQuizLine } from '../../map/core'
+import type { Lens } from '../../store'
+
+export interface Question {
+  key: string
+  kind: 'map' | 'text' | 'year'
+  prompt: string
+  detail?: string
+  image?: string
+  options?: string[] // para responder eligiendo
+  accepted?: string[] // para responder escribiendo
+  answer: string
+  year?: number
+  yearRange?: [number, number]
+  wiki?: string
+  hitLayers?: string[]
+  /** Evalúa un clic en el mapa: si acertó y, si no, a qué distancia quedó. */
+  evaluate?: (f: MapGeoJSONFeature | undefined, lngLat: [number, number]) => { ok: boolean; guess?: string; km?: number }
+  onShow?: () => void
+  onReveal?: (ok: boolean) => void
+  hints?: string[]
+}
+
+export interface GameDef {
+  id: string
+  title: string
+  emoji: string
+  color: string
+  desc: string
+  lens: Lens
+  labels: boolean // si se ven los nombres en el mapa durante la pregunta (al responder se muestran siempre)
+  hover?: string[] // capas que se resaltan al pasar el mouse
+  textModes?: boolean // admite escribir o elegir
+  filters?: (param?: string) => Promise<{ id: string; label: string }[]>
+  make: (opts: { count: number; filter: string; param?: string }) => Promise<Question[]>
+  source: string
+}
+
+const optionsFrom = (correct: string, pool: string[], n = 4) => shuffle([correct, ...sample(pool.filter((x) => x !== correct), n - 1)])
+
+function countryPool(all: CountryFeature[], filter: string) {
+  return filter === 'todos' ? all : all.filter((f) => f.properties.continents.includes(filter))
+}
+
+async function continentFilters() {
+  const idx = await loadCountries()
+  return [{ id: 'todos', label: '🌍 Todo el mundo' }, ...idx.continents.map((c) => ({ id: c, label: c }))]
+}
+
+function fitCountry(f: Feature<Geometry>, maxZoom = 5) {
+  const [[w, s], [e, n]] = geoBounds(f)
+  void fitBounds(fitBoundsOf([w, s, e, n]), { maxZoom, sound: false })
+}
+
+// ---------------------------------------------------------------------------
+
+export const GAMES: GameDef[] = [
+  {
+    id: 'donde',
+    title: '¿Dónde queda?',
+    emoji: '📍',
+    color: '#38bdf8',
+    desc: 'Te digo un país y lo tocás en el globo. Sin nombres en el mapa.',
+    lens: 'geografia',
+    labels: false,
+    hover: ['countries-hit'],
+    filters: continentFilters,
+    source: 'Natural Earth + Wikidata',
+    make: async ({ count, filter }) => {
+      const idx = await loadCountries()
+      const pool = countryPool(idx.quiz, filter)
+      return sample(pool, count).map((f) => {
+        const p = f.properties
+        const neighbors = Array.from(idx.neighbors.get(p.id) ?? []).map((n) => idx.byId.get(n)?.properties.name).filter(Boolean)
+        return {
+          key: p.id,
+          kind: 'map' as const,
+          prompt: `Encontrá: ${p.name}`,
+          detail: p.continents.join(' · '),
+          answer: p.name,
+          wiki: p.name,
+          hitLayers: ['countries-hit'],
+          hints: [
+            p.continents.length ? `Está en ${p.continents.join(' y ')}.` : '',
+            neighbors.length ? `Limita con ${neighbors.slice(0, 3).join(', ')}.` : 'No limita por tierra con ningún país.',
+            `Empieza con «${p.name[0]}» y tiene ${p.name.length} letras.`,
+          ].filter(Boolean),
+          evaluate: (hit, lngLat) => {
+            const id = hit?.properties?.id as string | undefined
+            const ok = id === p.id
+            if (id) setFeatureFlag('countries', id, 'quiz', ok ? 'ok' : 'bad')
+            const km = ok ? 0 : distanceToFeatureKm(lngLat, f)
+            if (!ok) setQuizLine(lngLat, geoCentroid(f) as [number, number])
+            return { ok, guess: id ? idx.byId.get(id)?.properties.name : undefined, km }
+          },
+          onReveal: () => {
+            setFeatureFlag('countries', p.id, 'quiz', 'ok')
+            fitCountry(f)
+          },
+        }
+      })
+    },
+  },
+  {
+    id: 'capitales',
+    title: 'Capitales',
+    emoji: '🏛️',
+    color: '#a78bfa',
+    desc: '¿Cuál es la capital de…? Y al revés: ¿de qué país es esta capital?',
+    lens: 'geografia',
+    labels: false,
+    textModes: true,
+    filters: continentFilters,
+    source: 'Wikidata',
+    make: async ({ count, filter }) => {
+      const idx = await loadCountries()
+      const pool = countryPool(idx.quiz, filter).filter((f) => f.properties.capitals.length > 0)
+      const capitalNames = pool.flatMap((f) => f.properties.capitals.map((c) => c.name))
+      const countryNames = pool.map((f) => f.properties.name)
+      return sample(pool, count).map((f, i) => {
+        const p = f.properties
+        const cap = p.capitals[0]
+        const reverse = i % 3 === 2
+        const goTo = () => {
+          const c = cap.coord
+          if (c) {
+            void flyTo(c, 6, { sound: false })
+            void pulseAt(c)
+          } else fitCountry(f)
+        }
+        if (reverse) {
+          return {
+            key: `${p.id}-r`,
+            kind: 'text' as const,
+            prompt: `¿De qué país es capital ${cap.name}?`,
+            options: optionsFrom(p.name, countryNames),
+            accepted: p.alt,
+            answer: p.name,
+            wiki: cap.name,
+            onReveal: goTo,
+          }
+        }
+        return {
+          key: p.id,
+          kind: 'text' as const,
+          prompt: `¿Cuál es la capital de ${p.name}?`,
+          detail: p.continents.join(' · '),
+          image: hasFlag(p.iso2) ? flagUrl(p.iso2, 160) : undefined,
+          options: optionsFrom(cap.name, capitalNames),
+          accepted: p.capitals.flatMap((c) => c.names),
+          answer: p.capitals.map((c) => c.name).join(' / '),
+          wiki: cap.name,
+          hints: [`Empieza con «${cap.name[0]}».`, `Tiene ${cap.name.length} letras.`],
+          onReveal: goTo,
+        }
+      })
+    },
+  },
+  {
+    id: 'banderas',
+    title: 'Banderas',
+    emoji: '🚩',
+    color: '#fb7185',
+    desc: 'Mirá la bandera y adiviná el país.',
+    lens: 'geografia',
+    labels: false,
+    textModes: true,
+    filters: continentFilters,
+    source: 'flagcdn + Natural Earth',
+    make: async ({ count, filter }) => {
+      const idx = await loadCountries()
+      const pool = countryPool(idx.quiz, filter).filter((f) => hasFlag(f.properties.iso2))
+      const names = pool.map((f) => f.properties.name)
+      return sample(pool, count).map((f) => ({
+        key: f.properties.id,
+        kind: 'text' as const,
+        prompt: '¿De qué país es esta bandera?',
+        image: flagUrl(f.properties.iso2, 320),
+        options: optionsFrom(f.properties.name, names),
+        accepted: f.properties.alt,
+        answer: f.properties.name,
+        wiki: `Bandera de ${f.properties.name}`,
+        hints: [`Está en ${f.properties.continents.join(' y ') || 'el mundo'}.`, `Empieza con «${f.properties.name[0]}».`],
+        onReveal: () => fitCountry(f),
+      }))
+    },
+  },
+  {
+    id: 'provincias',
+    title: 'Provincias y capitales',
+    emoji: '🧩',
+    color: '#34d399',
+    desc: 'Ubicá provincias (o estados, regiones…) de un país y adiviná sus capitales.',
+    lens: 'geografia',
+    labels: false,
+    hover: ['admin1-fill'],
+    textModes: true,
+    source: 'geoBoundaries + Wikidata',
+    filters: async () => {
+      const idx = await loadCountries()
+      const home = await homeCountry()
+      const list = idx.quiz.slice().sort((a, b) => b.properties.pop - a.properties.pop)
+      const ordered = home ? [home, ...list.filter((f) => f !== home)] : list
+      return ordered.map((f) => ({ id: f.properties.iso3, label: f.properties.name }))
+    },
+    make: async ({ count, filter }) => {
+      const idx = await loadCountries()
+      const f = idx.fc.features.find((x) => x.properties.iso3 === filter)
+      if (!f) return []
+      const data = await loadAdmin1(f.properties.iso3, f.properties.qid)
+      if (!data?.provinces.length) return []
+      setData('admin1', data.shapes)
+      setData('admin1-labels', null)
+      setData('admin1-capitals', null)
+      void focusCountry(f.properties.id)
+      fitCountry(f, 6)
+      const withCap = data.provinces.filter((p) => p.capital)
+      const capNames = withCap.map((p) => p.capital!)
+      return sample(data.provinces, Math.min(count, data.provinces.length)).map((prov, i) => {
+        if (i % 2 === 1 && prov.capital) {
+          return {
+            key: `${prov.key}-cap`,
+            kind: 'text' as const,
+            prompt: `¿Cuál es la capital de ${prov.name}?`,
+            options: optionsFrom(prov.capital, capNames),
+            accepted: [prov.capital],
+            answer: prov.capital,
+            wiki: prov.capital,
+            onShow: () => setFeatureFlag('admin1', prov.key, 'quiz', 'ok'),
+            onReveal: () => {
+              if (prov.capitalCoord) void pulseAt(prov.capitalCoord)
+            },
+          }
+        }
+        return {
+          key: prov.key,
+          kind: 'map' as const,
+          prompt: `Encontrá: ${prov.name}`,
+          detail: f.properties.name,
+          answer: prov.name,
+          wiki: prov.article ?? prov.name,
+          hitLayers: ['admin1-fill'],
+          hints: prov.capital ? [`Su capital es ${prov.capital}.`] : [],
+          evaluate: (hit, lngLat) => {
+            const key = hit?.properties?.key as string | undefined
+            const ok = key === prov.key
+            if (key) setFeatureFlag('admin1', key, 'quiz', ok ? 'ok' : 'bad')
+            if (!ok) setQuizLine(lngLat, prov.label)
+            return { ok, guess: data.provinces.find((p) => p.key === key)?.name, km: ok ? 0 : distanceToFeatureKm(lngLat, prov.feature) }
+          },
+          onReveal: () => setFeatureFlag('admin1', prov.key, 'quiz', 'ok'),
+        }
+      })
+    },
+  },
+  {
+    id: 'rios',
+    title: 'Ríos y ciudades',
+    emoji: '🌊',
+    color: '#22d3ee',
+    desc: '¿Qué río pasa por Roma, Londres o París? Después lo ves desde el satélite.',
+    lens: 'satelite',
+    labels: false,
+    textModes: true,
+    source: 'Wikidata',
+    make: async ({ count }) => {
+      const all = await cityRivers()
+      const famous = all.sort((a, b) => b.population - a.population).slice(0, 220)
+      const rivers = Array.from(new Set(famous.map((c) => c.river)))
+      return sample(famous, count).map((c) => ({
+        key: c.cityQid,
+        kind: 'text' as const,
+        prompt: `¿Qué río atraviesa ${c.city}?`,
+        detail: c.country,
+        options: optionsFrom(c.river, rivers.filter((r) => !c.allRivers.includes(r))),
+        accepted: c.allRivers,
+        answer: c.river,
+        wiki: c.river,
+        onShow: () => void flyTo(c.coord, 4, { sound: false }),
+        onReveal: () => {
+          void flyTo(c.coord, 12)
+          void pulseAt(c.coord)
+        },
+      }))
+    },
+  },
+  {
+    id: 'accidentes',
+    title: '¿Qué es esto?',
+    emoji: '🏝️',
+    color: '#f59e0b',
+    desc: 'Te muestro un lugar desde el satélite: ¿es un cabo, un golfo, un fiordo, un delta…?',
+    lens: 'satelite',
+    labels: false,
+    source: 'Wikidata + Wikipedia',
+    make: async ({ count }) => {
+      const qids = await conceptQids()
+      const playable = CONCEPTS.filter((c) => PLAYABLE_GROUPS.includes(c.group) && qids.has(c.id))
+      const out: Question[] = []
+      for (const concept of shuffle(playable)) {
+        if (out.length >= count) break
+        const ex = await examplesOf(qids.get(concept.id)!, { limit: 8 }).catch(() => [])
+        if (!ex.length) continue
+        const e = pick(ex)
+        const name = (id: string) => (CONCEPT_BY_ID.get(id)?.wiki ?? id).replace(/\s*\(.*\)/, '')
+        // Las opciones incluyen los conceptos con los que se suele confundir: así es más interesante.
+        const distractors = shuffle([...concept.related, ...playable.map((p) => p.id)].filter((id) => id !== concept.id))
+        const opts = Array.from(new Set(distractors)).slice(0, 3)
+        out.push({
+          key: e.qid,
+          kind: 'text',
+          prompt: '¿Qué accidente geográfico estás viendo?',
+          detail: 'Mirá bien el satélite',
+          options: shuffle([name(concept.id), ...opts.map(name)]),
+          accepted: [name(concept.id)],
+          answer: `${name(concept.id)}: ${e.name}`,
+          wiki: concept.wiki,
+          onShow: () => {
+            void flyTo(e.coord, e.zoom, { sound: false, duration: 2600 })
+            void pulseAt(null)
+          },
+          onReveal: () => void pulseAt(e.coord),
+        })
+      }
+      return out
+    },
+  },
+  {
+    id: 'mares',
+    title: 'Mares, golfos y estrechos',
+    emoji: '⚓',
+    color: '#60a5fa',
+    desc: 'Encontrá el Golfo de México, el Estrecho de Ormuz o el Mar Caspio tocando el agua.',
+    lens: 'geografia',
+    labels: false,
+    hover: ['marine-hit'],
+    source: 'Natural Earth',
+    make: async ({ count }) => {
+      type P = { name_es?: string; name?: string; featurecla?: string; scalerank?: number }
+      const fc = await cachedJson<{ features: Feature<Geometry, P>[] }>(`${NE}/ne_50m_geography_marine_polys.geojson`, { ttl: 60 * DAY })
+      const pool = fc.features.filter((f) => f.properties.name_es && f.properties.featurecla !== 'ocean')
+      return sample(pool, count).map((f) => {
+        const name = f.properties.name_es!
+        return {
+          key: name,
+          kind: 'map' as const,
+          prompt: `Encontrá: ${name}`,
+          answer: name,
+          wiki: name,
+          hitLayers: ['marine-hit'],
+          evaluate: (hit, lngLat) => {
+            const hitName = (hit?.properties?.name_es as string | undefined) ?? undefined
+            const ok = hitName === name
+            if (hit?.id !== undefined) setFeatureFlag('marine', hit.id, 'quiz', ok ? 'ok' : 'bad')
+            const center = geoCentroid(f) as [number, number]
+            if (!ok) setQuizLine(lngLat, center)
+            return { ok, guess: hitName, km: ok ? 0 : distanceKm(lngLat, center) }
+          },
+          onReveal: () => {
+            const c = geoCentroid(f) as [number, number]
+            void flyTo(c, 4, { sound: false })
+            void pulseAt(c)
+          },
+        }
+      })
+    },
+  },
+  {
+    id: 'cuando',
+    title: '¿Cuándo pasó?',
+    emoji: '⏳',
+    color: '#fbbf24',
+    desc: 'Batallas, revoluciones y tratados famosos: adiviná el año. Cuanto más cerca, más puntos.',
+    lens: 'historia',
+    labels: true,
+    source: 'Wikidata',
+    make: async ({ count }) => {
+      const events = (await famousEvents()).filter((e) => e.year >= -500 && e.sitelinks >= 45)
+      return sample(events, count).map((e) => ({
+        key: e.qid,
+        kind: 'year' as const,
+        prompt: e.name,
+        detail: e.typeLabel,
+        answer: String(e.year > 0 ? e.year : `${1 - e.year} a. C.`),
+        year: e.year,
+        yearRange: [-500, new Date().getFullYear()],
+        wiki: e.article ?? e.name,
+        onReveal: () => {
+          if (e.coord) {
+            void flyTo(e.coord, 5)
+            void pulseAt(e.coord)
+          }
+        },
+      }))
+    },
+  },
+]
+
+export const GAME_BY_ID = new Map(GAMES.map((g) => [g.id, g]))
+
+/** Limpia todo lo que un juego dejó pintado en el mapa. */
+export function clearGameMarks() {
+  clearFeatureFlags('countries')
+  clearFeatureFlags('admin1')
+  clearFeatureFlags('marine')
+  setQuizLine(null)
+  void pulseAt(null)
+}
+
+export function yearScore(guess: number, truth: number): number {
+  return Math.round(100 * Math.exp(-Math.abs(guess - truth) / 25))
+}
