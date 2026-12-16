@@ -133,6 +133,15 @@ export async function geosearch(lat: number, lon: number, radius = 10000, limit 
   }
 }
 
+/** Saca las coordenadas que Wikipedia deja pegadas en el texto ("36°36′N 89°36′O / 36.600, -89.600"). */
+export function cleanInlineCoords(text: string): string {
+  return text
+    .replace(/,?\s*\d{1,3}°(?:\s*\d{1,2}′)?(?:\s*\d{1,2}(?:[.,]\d+)?″)?\s*[NS][^)]*?[EOW](?:\uFEFF|\s)*\/[^)]*/g, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
 export interface OnThisDayEvent {
   text: string
   year: number
@@ -145,7 +154,7 @@ export async function onThisDay(date = new Date()): Promise<OnThisDayEvent[]> {
   const url = `${ES}/api/rest_v1/feed/onthisday/events/${mm}/${dd}`
   try {
     const data = await cachedJson<{ events: OnThisDayEvent[] }>(url, { ttl: 12 * HOUR })
-    return data.events ?? []
+    return (data.events ?? []).map((e) => ({ ...e, text: cleanInlineCoords(e.text) }))
   } catch {
     return []
   }

@@ -49,3 +49,14 @@ describe('utilidades', () => {
     expect(hashKey('abc')).not.toBe(hashKey('abd'))
   })
 })
+
+import { cleanInlineCoords } from '../wiki'
+describe('textos de Wikipedia', () => {
+  it('saca coordenadas pegadas en el texto', () => {
+    const t = 'en Nueva Madrid (Estados Unidos, 36°36′N 89°36′O\uFEFF / \uFEFF36.600, -89.600), un terremoto cambia el cauce del Misisipi.'
+    expect(cleanInlineCoords(t)).toBe('en Nueva Madrid (Estados Unidos), un terremoto cambia el cauce del Misisipi.')
+  })
+  it('no toca textos sin coordenadas', () => {
+    expect(cleanInlineCoords('en Nueva York (Estados Unidos), un incendio.')).toBe('en Nueva York (Estados Unidos), un incendio.')
+  })
+})

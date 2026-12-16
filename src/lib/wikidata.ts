@@ -233,6 +233,7 @@ export interface HistEvent {
   sitelinks: number
   coord: [number, number] | null
   article?: string
+  description?: string
 }
 
 function rowsToEvents(rows: Row[]): HistEvent[] {
@@ -259,6 +260,7 @@ function rowsToEvents(rows: Row[]): HistEvent[] {
       sitelinks: Number(r.sl),
       coord: parsePoint(r.coord),
       article: art,
+      description: r.desc,
     })
   }
   return Array.from(byQid.values())
@@ -288,10 +290,11 @@ export async function countryTimeline(countryQid: string, limit = 70): Promise<H
 
 /** Hechos famosos del mundo (para el juego "¿Cuándo pasó?"). */
 export async function famousEvents(): Promise<HistEvent[]> {
-  const q = `SELECT ?e ?eLabel ?date ?type ?typeLabel ?sl ?coord ?art WHERE {
+  const q = `SELECT ?e ?eLabel ?desc ?date ?type ?typeLabel ?sl ?coord ?art WHERE {
     VALUES ?type { ${TYPE_VALUES} }
     ?e wdt:P31 ?type ; wikibase:sitelinks ?sl .
     FILTER(?sl >= 25)
+    OPTIONAL { ?e schema:description ?desc FILTER(LANG(?desc) = "es") }
     OPTIONAL { ?e wdt:P580 ?d1 } OPTIONAL { ?e wdt:P585 ?d2 }
     BIND(COALESCE(?d1, ?d2) AS ?date) FILTER(BOUND(?date))
     OPTIONAL { ?e wdt:P625 ?coord }
@@ -311,12 +314,15 @@ export interface CityRiver {
   coord: [number, number]
   population: number
   river: string // el río más conocido de la ciudad
+  riverArticle?: string
   allRivers: string[]
+  fame: number // cantidad de Wikipedias con artículo sobre la ciudad
 }
 
 export async function cityRivers(): Promise<CityRiver[]> {
-  const q = `SELECT ?city ?cityLabel ?countryLabel ?riverLabel ?rsl ?pop ?coord WHERE {
-    ?city wdt:P31/wdt:P279? wd:Q515 ; wdt:P1082 ?pop ; wdt:P206 ?river ; wdt:P17 ?country ; wdt:P625 ?coord .
+  const q = `SELECT ?city ?cityLabel ?csl ?countryLabel ?riverLabel ?rsl ?rart ?pop ?coord WHERE {
+    ?city wdt:P31/wdt:P279? wd:Q515 ; wdt:P1082 ?pop ; wdt:P206 ?river ; wdt:P17 ?country ; wdt:P625 ?coord ; wikibase:sitelinks ?csl .
+    OPTIONAL { ?rart schema:about ?river ; schema:isPartOf <https://es.wikipedia.org/> }
     FILTER(?pop > 250000)
     ?country wdt:P31 wd:Q3624078 .
     ?river wdt:P31/wdt:P279? wd:Q4022 ; wikibase:sitelinks ?rsl .
@@ -325,6 +331,7 @@ export async function cityRivers(): Promise<CityRiver[]> {
   }`
   const rows = await sparql(q, 30 * DAY)
   const byCity = new Map<string, CityRiver & { best: number }>()
+  const articleOf = (url?: string) => (url ? decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)).replace(/_/g, ' ') : undefined)
   for (const r of rows) {
     if (isQidLabel(r.cityLabel) || isQidLabel(r.riverLabel) || isQidLabel(r.countryLabel)) continue
     const coord = parsePoint(r.coord)
@@ -338,6 +345,7 @@ export async function cityRivers(): Promise<CityRiver[]> {
       if (sl > prev.best) {
         prev.best = sl
         prev.river = river
+        prev.riverArticle = articleOf(r.rart)
       }
       continue
     }
@@ -348,7 +356,9 @@ export async function cityRivers(): Promise<CityRiver[]> {
       coord,
       population: Number(r.pop),
       river,
+      riverArticle: articleOf(r.rart),
       allRivers: [river],
+      fame: Number(r.csl),
       best: sl,
     })
   }

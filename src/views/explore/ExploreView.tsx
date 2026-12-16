@@ -261,8 +261,8 @@ function ReliefLegend({ lens }: { lens: 'fisico' | 'oceano' }) {
   const max = stops[stops.length - 1][0]
   const gradient = `linear-gradient(90deg, ${stops.map(([v, c]) => `${c} ${(((v - min) / (max - min)) * 100).toFixed(1)}%`).join(', ')})`
   return (
-    <div className={`pointer-events-none fixed right-4 z-10 hidden md:block ${lens === 'oceano' ? 'bottom-36' : 'bottom-4'}`}>
-      <div className="glass w-72 rounded-2xl px-3 py-2">
+    <div className="pointer-events-none fixed bottom-20 left-5 z-10 hidden md:block">
+      <div className="glass w-64 rounded-2xl px-3 py-2">
         <div className="mb-1 flex justify-between text-[11px] text-slate-300">
           <span>{lens === 'oceano' ? 'Profundidad' : 'Altura'}</span>
           <span>metros</span>

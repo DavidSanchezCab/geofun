@@ -289,18 +289,24 @@ const GENERATORS: Generator[] = [
 
 const seenKeys = new Set<string>()
 
-/** Una curiosidad al azar (evita repetir las ya vistas en la sesión). */
+/** Una curiosidad al azar (evita repetir las ya vistas en la sesión). Prueba de a tres fuentes a la vez
+ * y se queda con la primera que responda, así una consulta lenta no frena todo. */
 export async function randomCuriosity(): Promise<Curiosity | null> {
   const idx = await loadCountries()
-  for (const gen of shuffle(GENERATORS)) {
-    try {
+  const order = shuffle(GENERATORS)
+  for (let i = 0; i < order.length; i += 3) {
+    const batch = order.slice(i, i + 3).map(async (gen) => {
       const items = (await gen.run(idx)).filter((c) => !seenKeys.has(c.key))
-      if (!items.length) continue
+      if (!items.length) throw new Error('nada nuevo')
+      return items
+    })
+    try {
+      const items = await Promise.any(batch)
       const c = pick(items)
       seenKeys.add(c.key)
       return c
     } catch {
-      // si una fuente no responde, probamos con otra
+      // ninguna de las tres respondió: probamos con las siguientes
     }
   }
   return null

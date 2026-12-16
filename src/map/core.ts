@@ -243,8 +243,12 @@ export async function fitBounds(bounds: [[number, number], [number, number]], op
   state.spinning = false
   if (opts.sound !== false) play('whoosh')
   const pad = opts.padding ?? 60
-  const right = window.innerWidth > 900 ? 420 : pad
-  m.fitBounds(bounds, { padding: { top: pad + 40, bottom: pad, left: pad, right }, maxZoom: opts.maxZoom ?? 6, duration: 2000, essential: true })
+  // En escritorio el panel ocupa la derecha; en celular, la mitad de abajo.
+  const desktop = window.innerWidth > 900
+  const padding = desktop
+    ? { top: pad + 40, bottom: pad, left: pad, right: 420 }
+    : { top: 70, bottom: Math.round(window.innerHeight * 0.55), left: 24, right: 24 }
+  m.fitBounds(bounds, { padding, maxZoom: opts.maxZoom ?? 6, duration: 2000, essential: true })
 }
 
 export async function resetView() {
@@ -356,7 +360,9 @@ function setHover(next: { source: string; id: string | number } | null) {
 
 function onMouseMove(e: MapMouseEvent) {
   if (!map) return
-  const feats = queryAt(e.point, hoverLayers)
+  // En Historia importa el estado de esa época, no el país actual.
+  const layers = state.lens === 'historia' && hoverLayers === HOVER_LAYERS ? ['hist-fill'] : hoverLayers
+  const feats = queryAt(e.point, layers)
   const f = feats[0]
   if (!f || f.id === undefined) {
     setHover(null)

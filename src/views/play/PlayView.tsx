@@ -16,7 +16,7 @@ export default function PlayView() {
 
 function GameMenu() {
   return (
-    <div className="fixed inset-0 z-10 overflow-y-auto bg-ink-950/55 px-4 pb-10 pt-24 backdrop-blur-sm">
+    <div className="fixed inset-0 z-10 overflow-y-auto bg-ink-950/70 px-4 pb-10 pt-24 backdrop-blur-sm">
       <div className="mx-auto max-w-5xl">
         <h1 className="font-display text-4xl font-bold text-white md:text-5xl">
           ¿Jugamos? <span className="text-gradient">Poné a prueba tu mapa mental</span>
@@ -32,7 +32,7 @@ function GameMenu() {
                   play('open')
                   navigate('jugar', g.id)
                 }}
-                className="group relative overflow-hidden rounded-3xl border border-white/10 bg-ink-800/80 p-5 text-left shadow-xl transition hover:-translate-y-1 hover:border-white/25 animate-fade-up"
+                className="group relative overflow-hidden rounded-3xl border border-white/10 bg-ink-800/90 p-5 text-left shadow-xl transition hover:-translate-y-1 hover:border-white/25 animate-fade-up"
                 style={{ animationDelay: `${i * 50}ms` }}
               >
                 <div className="absolute -right-6 -top-6 size-28 rounded-full opacity-30 blur-2xl transition group-hover:opacity-60" style={{ background: g.color }} />
@@ -250,7 +250,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
       }
       if (answered) return
       if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
-      if (q.kind === 'text' && mode === 'elegir' && /^[1-4]$/.test(e.key) && q.options?.[Number(e.key) - 1]) choose(q.options[Number(e.key) - 1])
+      if (q.kind === 'text' && (!game.textModes || mode === 'elegir') && /^[1-4]$/.test(e.key) && q.options?.[Number(e.key) - 1]) choose(q.options[Number(e.key) - 1])
       if ((e.key === 'p' || e.key === 'P') && q.hints && hintsUsed < q.hints.length) {
         play('hint')
         setHintsUsed((h) => h + 1)
@@ -267,7 +267,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   if (loading)
     return (
       <Overlay>
-        <Spinner label="Armando preguntas con datos frescos…" />
+        <Spinner label={game.loadingText ?? 'Armando preguntas con datos frescos…'} />
       </Overlay>
     )
   if (error || !questions?.length)
@@ -313,10 +313,8 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
 
           {!answered && q.kind === 'map' && <p className="mt-3 text-sm text-mar">👆 Tocá el mapa donde creas que está.</p>}
 
-          {!answered && q.kind === 'text' && mode === 'elegir' && game.textModes !== false && (
-            <OptionGrid options={q.options ?? []} onChoose={choose} />
-          )}
-          {!answered && q.kind === 'text' && (mode === 'escribir' || !game.textModes) && game.textModes && (
+          {!answered && q.kind === 'text' && (!game.textModes || mode === 'elegir') && <OptionGrid options={q.options ?? []} onChoose={choose} />}
+          {!answered && q.kind === 'text' && game.textModes && mode === 'escribir' && (
             <form
               className="mt-3 flex gap-2"
               onSubmit={(e) => {
@@ -328,7 +326,6 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
               <button className="btn-primary">OK</button>
             </form>
           )}
-          {!answered && q.kind === 'text' && !game.textModes && <OptionGrid options={q.options ?? []} onChoose={choose} />}
 
           {!answered && q.kind === 'year' && (
             <div className="mt-3">
@@ -391,7 +388,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                 <p className="text-sm text-slate-200">
                   {q.kind === 'year' ? (
                     <>
-                      Fue en <b>{q.answer}</b>. Dijiste {answered.guess} ({answered.km} años de diferencia).
+                      Fue en <b>{q.answer}</b> · dijiste {answered.guess} ({answered.km === 0 ? '¡exacto!' : `${answered.km} años de diferencia`})
                     </>
                   ) : (
                     <>

@@ -17,8 +17,8 @@ const NAV: { id: View; label: string; icon: string }[] = [
 function Logo() {
   return (
     <button onClick={() => navigate('explorar')} className="group flex items-center gap-2" aria-label="geofun, ir al inicio">
-      <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8 transition group-hover:rotate-12" />
-      <span className="font-display text-2xl font-bold tracking-tight">
+      <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8 shrink-0 transition group-hover:rotate-12" />
+      <span className="hidden font-display text-2xl font-bold tracking-tight md:inline">
         geo<span className="text-gradient">fun</span>
       </span>
     </button>
@@ -28,8 +28,8 @@ function Logo() {
 export function TopBar() {
   const view = useStore((s) => s.view)
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center gap-3 px-3 py-3 md:px-5">
-      <div className="pointer-events-auto glass flex items-center gap-1 rounded-2xl px-3 py-1.5">
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex items-center gap-2 px-2 py-2 md:gap-3 md:px-5 md:py-3">
+      <div className="pointer-events-auto glass flex shrink-0 items-center gap-1 rounded-2xl px-2 py-1.5 md:px-3">
         <Logo />
       </div>
       <nav className="pointer-events-auto glass flex items-center gap-1 rounded-2xl p-1" aria-label="Secciones">
@@ -41,7 +41,7 @@ export function TopBar() {
               navigate(n.id)
             }}
             aria-current={view === n.id ? 'page' : undefined}
-            className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-semibold transition md:px-3 ${
+            className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm font-semibold transition md:px-3 ${
               view === n.id ? 'bg-linear-to-r from-mar/30 to-uva/30 text-white shadow-inner' : 'text-slate-300 hover:bg-white/10 hover:text-white'
             }`}
           >
@@ -131,7 +131,7 @@ function GlobalSearch() {
   return (
     <div ref={box} className="relative">
       <div className="glass flex items-center gap-2 rounded-2xl px-3 py-1.5">
-        <span aria-hidden className="text-slate-400">🔎</span>
+        <span aria-hidden className="hidden text-slate-400 sm:inline">🔎</span>
         <input
           value={q}
           onChange={(e) => {
@@ -147,11 +147,11 @@ function GlobalSearch() {
           }}
           placeholder="Buscá un país, río, ciudad…"
           aria-label="Buscar"
-          className="w-36 bg-transparent text-sm text-white outline-none placeholder:text-slate-500 sm:w-56"
+          className="w-16 bg-transparent text-sm text-white outline-none placeholder:text-slate-500 sm:w-40 lg:w-56"
         />
       </div>
       {open && results.length > 0 && (
-        <ul className="glass absolute right-0 mt-2 max-h-[70vh] w-80 overflow-y-auto rounded-2xl p-1.5 animate-fade-up" role="listbox">
+        <ul className="glass absolute right-0 mt-2 max-h-[70vh] w-[min(20rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl p-1.5 animate-fade-up" role="listbox">
           {results.map((r, i) => (
             <li key={r.kind === 'country' ? `c-${r.f.properties.id}` : `w-${r.hit.title}`}>
               <button

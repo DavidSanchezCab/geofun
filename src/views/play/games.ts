@@ -8,7 +8,7 @@ import { cityRivers, famousEvents } from '../../lib/wikidata'
 import { conceptQids, examplesOf } from '../../lib/landforms'
 import { CONCEPTS, CONCEPT_BY_ID, PLAYABLE_GROUPS } from '../../data/landforms'
 import { cachedJson, DAY } from '../../lib/cache'
-import { pick, sample, shuffle } from '../../lib/text'
+import { fmtYear, pick, sample, shuffle } from '../../lib/text'
 import { clearFeatureFlags, fitBounds, flyTo, focusCountry, pulseAt, setData, setFeatureFlag, setQuizLine } from '../../map/core'
 import type { Lens } from '../../store'
 
@@ -45,6 +45,21 @@ export interface GameDef {
   filters?: (param?: string) => Promise<{ id: string; label: string }[]>
   make: (opts: { count: number; filter: string; param?: string }) => Promise<Question[]>
   source: string
+  loadingText?: string
+}
+
+/** Ejecuta tareas con un máximo de `limit` a la vez (para no saturar Wikidata). */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
 }
 
 const optionsFrom = (correct: string, pool: string[], n = 4) => shuffle([correct, ...sample(pool.filter((x) => x !== correct), n - 1)])
@@ -276,7 +291,7 @@ export const GAMES: GameDef[] = [
     source: 'Wikidata',
     make: async ({ count }) => {
       const all = await cityRivers()
-      const famous = all.sort((a, b) => b.population - a.population).slice(0, 220)
+      const famous = all.sort((a, b) => b.fame - a.fame).slice(0, 150)
       const rivers = Array.from(new Set(famous.map((c) => c.river)))
       return sample(famous, count).map((c) => ({
         key: c.cityQid,
@@ -286,7 +301,7 @@ export const GAMES: GameDef[] = [
         options: optionsFrom(c.river, rivers.filter((r) => !c.allRivers.includes(r))),
         accepted: c.allRivers,
         answer: c.river,
-        wiki: c.river,
+        wiki: c.riverArticle ?? c.river,
         onShow: () => void flyTo(c.coord, 4, { sound: false }),
         onReveal: () => {
           void flyTo(c.coord, 12)
@@ -304,25 +319,25 @@ export const GAMES: GameDef[] = [
     lens: 'satelite',
     labels: false,
     source: 'Wikidata + Wikipedia',
+    loadingText: 'Buscando lugares de ejemplo en Wikidata (la primera vez tarda unos segundos)…',
     make: async ({ count }) => {
       const qids = await conceptQids()
       const playable = CONCEPTS.filter((c) => PLAYABLE_GROUPS.includes(c.group) && qids.has(c.id))
+      const chosen = shuffle(playable).slice(0, count + 4)
+      const found = await mapLimit(chosen, 4, async (c) => ({ c, ex: await examplesOf(qids.get(c.id)!, { limit: 8 }).catch(() => []) }))
+      const name = (id: string) => (CONCEPT_BY_ID.get(id)?.wiki ?? id).replace(/\s*\(.*\)/, '')
       const out: Question[] = []
-      for (const concept of shuffle(playable)) {
-        if (out.length >= count) break
-        const ex = await examplesOf(qids.get(concept.id)!, { limit: 8 }).catch(() => [])
-        if (!ex.length) continue
+      for (const { c: concept, ex } of found) {
+        if (out.length >= count || !ex.length) continue
         const e = pick(ex)
-        const name = (id: string) => (CONCEPT_BY_ID.get(id)?.wiki ?? id).replace(/\s*\(.*\)/, '')
         // Las opciones incluyen los conceptos con los que se suele confundir: así es más interesante.
-        const distractors = shuffle([...concept.related, ...playable.map((p) => p.id)].filter((id) => id !== concept.id))
-        const opts = Array.from(new Set(distractors)).slice(0, 3)
+        const distractors = Array.from(new Set([...shuffle(concept.related), ...shuffle(playable.map((p) => p.id))])).filter((id) => id !== concept.id)
         out.push({
           key: e.qid,
           kind: 'text',
           prompt: '¿Qué accidente geográfico estás viendo?',
           detail: 'Mirá bien el satélite',
-          options: shuffle([name(concept.id), ...opts.map(name)]),
+          options: shuffle([name(concept.id), ...distractors.slice(0, 3).map(name)]),
           accepted: [name(concept.id)],
           answer: `${name(concept.id)}: ${e.name}`,
           wiki: concept.wiki,
@@ -386,13 +401,15 @@ export const GAMES: GameDef[] = [
     labels: true,
     source: 'Wikidata',
     make: async ({ count }) => {
-      const events = (await famousEvents()).filter((e) => e.year >= -500 && e.sitelinks >= 45)
+      const all = (await famousEvents()).filter((e) => e.year >= -500 && e.sitelinks >= 40)
+      const repeated = new Set(all.filter((e, i) => all.findIndex((x) => x.name === e.name) !== i).map((e) => e.name))
+      const events = all.filter((e) => !repeated.has(e.name)) // "Tratado de París" hubo muchos: mejor no preguntarlo
       return sample(events, count).map((e) => ({
         key: e.qid,
         kind: 'year' as const,
         prompt: e.name,
-        detail: e.typeLabel,
-        answer: String(e.year > 0 ? e.year : `${1 - e.year} a. C.`),
+        detail: [e.typeLabel, e.description].filter(Boolean).join(' · '),
+        answer: fmtYear(e.year),
         year: e.year,
         yearRange: [-500, new Date().getFullYear()],
         wiki: e.article ?? e.name,
