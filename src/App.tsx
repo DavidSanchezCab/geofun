@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { MapView } from './map/MapView'
 import { TopBar } from './components/TopBar'
 import { Toast } from './components/Toast'
+import { Welcome } from './components/Welcome'
 import { Spinner } from './components/ui'
 import { parseHash, useStore } from './store'
 import { setSfxEnabled } from './lib/sound'
@@ -40,6 +41,7 @@ export default function App() {
         {view === 'wiki' && <WikiView />}
         {view === 'proyecciones' && <ProjectionsView />}
       </Suspense>
+      <Welcome />
       <Toast />
     </div>
   )
