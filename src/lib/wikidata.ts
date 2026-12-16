@@ -234,6 +234,7 @@ export interface HistEvent {
   coord: [number, number] | null
   article?: string
   description?: string
+  state?: string // estado al que pertenece el hecho (el país o uno anterior)
 }
 
 function rowsToEvents(rows: Row[]): HistEvent[] {
@@ -261,14 +262,17 @@ function rowsToEvents(rows: Row[]): HistEvent[] {
       coord: parsePoint(r.coord),
       article: art,
       description: r.desc,
+      state: r.state ? qidOf(r.state) : undefined,
     })
   }
   return Array.from(byQid.values())
 }
 
-/** Hechos más conocidos de un país y de los estados que lo precedieron, ordenados por fecha. */
-export async function countryTimeline(countryQid: string, limit = 70): Promise<HistEvent[]> {
-  const q = `SELECT ?e ?eLabel ?date ?type ?typeLabel ?sl ?coord ?art WHERE {
+/** Hechos más conocidos de un país y de los estados que lo precedieron, ordenados por fecha.
+ * Wikidata encadena predecesores muy lejos (Brasil → Portugal → … → califatos), así que los hechos de
+ * estados anteriores solo entran si pasaron dentro del territorio actual (`inside`). */
+export async function countryTimeline(countryQid: string, inside?: (coord: [number, number]) => boolean, limit = 70): Promise<HistEvent[]> {
+  const q = `SELECT ?e ?eLabel ?date ?type ?typeLabel ?sl ?coord ?art ?state WHERE {
     { SELECT DISTINCT ?state WHERE { wd:${countryQid} wdt:P1365* ?state } LIMIT 40 }
     VALUES ?type { ${TYPE_VALUES} }
     ?e wdt:P17 ?state ; wdt:P31 ?type ; wikibase:sitelinks ?sl .
@@ -277,8 +281,8 @@ export async function countryTimeline(countryQid: string, limit = 70): Promise<H
     OPTIONAL { ?e wdt:P625 ?coord }
     OPTIONAL { ?art schema:about ?e ; schema:isPartOf <https://es.wikipedia.org/> }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "es". }
-  } ORDER BY DESC(?sl) LIMIT ${limit * 3}`
-  const events = rowsToEvents(await sparql(q))
+  } ORDER BY DESC(?sl) LIMIT ${limit * 4}`
+  const events = rowsToEvents(await sparql(q)).filter((e) => e.state === countryQid || (inside && e.coord && inside(e.coord)))
   // Variedad: no más de la mitad de batallas, así entran tratados, revoluciones, etc.
   const battles = events.filter((e) => e.type === 'Q178561' || e.type === 'Q1261499')
   const others = events.filter((e) => e.type !== 'Q178561' && e.type !== 'Q1261499')

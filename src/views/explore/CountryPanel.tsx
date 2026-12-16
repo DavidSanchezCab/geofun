@@ -58,7 +58,7 @@ export function CountryPanel({ panel }: { panel: CountryPanelState }) {
       <div className="mt-4">
         {tab === 'resumen' && <Summary id={p.id} />}
         {tab === 'provincias' && <Provinces id={p.id} provinceKey={panel.provinceKey} />}
-        {tab === 'historia' && <Timeline countryQid={p.qid} countryName={p.name} />}
+        {tab === 'historia' && <Timeline countryQid={p.qid} countryName={p.name} countryId={p.id} />}
       </div>
     </div>
   )
