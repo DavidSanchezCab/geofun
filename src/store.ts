@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Curiosity } from './lib/curiosities'
+import type { ThemePref } from './lib/theme'
 
 export type View = 'explorar' | 'jugar' | 'wiki' | 'proyecciones'
 export type Lens = 'geografia' | 'fisico' | 'oceano' | 'satelite' | 'noche' | 'historia'
@@ -25,6 +26,7 @@ export type Panel =
 interface Settings {
   sfx: boolean
   ambient: boolean
+  theme: ThemePref
 }
 
 interface State {
@@ -62,7 +64,7 @@ export const useStore = create<State>()(
       oceanLayer: 'sst',
       histYear: 1500,
       panel: null,
-      settings: { sfx: true, ambient: false },
+      settings: { sfx: true, ambient: false, theme: 'sistema' },
       mapReady: false,
       toast: null,
       setLens: (lens) => set({ lens }),
@@ -79,6 +81,12 @@ export const useStore = create<State>()(
     {
       name: 'geofun-ajustes',
       partialize: (s) => ({ settings: s.settings, globe: s.globe }),
+      // Los ajustes guardados por una versión anterior no traen las opciones nuevas (por ejemplo,
+      // el tema): se completan con los valores por defecto en vez de quedar vacías.
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<State>
+        return { ...current, ...p, settings: { ...current.settings, ...p.settings } }
+      },
     },
   ),
 )

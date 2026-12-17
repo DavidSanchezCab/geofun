@@ -4,6 +4,7 @@ import { play } from '../lib/sound'
 import { clearCache, storageUsage } from '../lib/cache'
 import { fitBoundsOf, loadCountries, type CountryFeature } from '../lib/geo'
 import { normalize } from '../lib/text'
+import type { ThemePref } from '../lib/theme'
 import { searchTitles, type SearchHit } from '../lib/wiki'
 import { fitBounds, selectCountry } from '../map/core'
 
@@ -201,6 +202,40 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
   )
 }
 
+const THEMES: { id: ThemePref; label: string; icon: string }[] = [
+  { id: 'claro', label: 'Claro', icon: '☀️' },
+  { id: 'oscuro', label: 'Oscuro', icon: '🌙' },
+  { id: 'sistema', label: 'Sistema', icon: '💻' },
+]
+
+function ThemePicker({ value, onChange }: { value: ThemePref; onChange: (v: ThemePref) => void }) {
+  return (
+    <div className="px-2 py-2">
+      <span className="block text-sm font-semibold text-white">Tema</span>
+      <span className="block text-xs text-slate-400">"Sistema" sigue lo que tenga elegido tu compu o tu celular.</span>
+      <div className="mt-2 flex gap-1 rounded-xl bg-ink-950/50 p-1" role="radiogroup" aria-label="Tema">
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            role="radio"
+            aria-checked={value === t.id}
+            onClick={() => {
+              play('tick')
+              onChange(t.id)
+            }}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+              value === t.id ? 'bg-white/15 text-white shadow-inner' : 'text-slate-400 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <span aria-hidden>{t.icon}</span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function SettingsButton() {
   const [open, setOpen] = useState(false)
   const settings = useStore((s) => s.settings)
@@ -226,6 +261,7 @@ function SettingsButton() {
       {open && (
         <div className="glass absolute right-0 mt-2 w-80 rounded-2xl p-3 animate-fade-up">
           <p className="mb-1 px-2 font-display text-lg">Ajustes</p>
+          <ThemePicker value={settings.theme} onChange={(theme) => setSettings({ theme })} />
           <Toggle on={settings.sfx} onChange={(v) => setSettings({ sfx: v })} label="Sonidos" hint="Clics, aciertos, errores y vuelos de cámara." />
           <Toggle on={settings.ambient} onChange={(v) => setSettings({ ambient: v })} label="Ambiente de olas" hint="Suena de fondo cuando mirás el océano." />
           <div className="mt-2 rounded-xl bg-white/5 px-3 py-2 text-xs text-slate-300">

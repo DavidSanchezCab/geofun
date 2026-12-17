@@ -29,7 +29,7 @@ export function OceanBar() {
                 setActive(active === l.id ? null : l.id)
               }}
               aria-pressed={active === l.id}
-              className={`chip px-2.5 py-1 text-xs ${active === l.id ? 'bg-cyan-400 text-ink-950' : 'bg-white/5 text-slate-200 hover:bg-white/10'}`}
+              className={`chip px-2.5 py-1 text-xs ${active === l.id ? 'bg-cyan-400 text-sobre-acento' : 'bg-white/5 text-slate-200 hover:bg-white/10'}`}
             >
               {l.label}
             </button>
@@ -47,7 +47,7 @@ export function OceanBar() {
         </div>
         {layer && info && (
           <div className="mt-2 flex items-center gap-3">
-            <img src={info.legend} alt={`Leyenda: ${info.title}`} className="h-9 max-w-[55%] rounded-md bg-white/90 object-contain px-1" />
+            <img src={info.legend} alt={`Leyenda: ${info.title}`} className="h-9 max-w-[55%] rounded-md bg-[#fff]/90 object-contain px-1" />
             <p className="text-[11px] leading-tight text-slate-300">
               {date ? `Dato del ${new Date(`${date}T12:00:00Z`).toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Último dato disponible'}
               <span className="block text-slate-500">{info.title}</span>

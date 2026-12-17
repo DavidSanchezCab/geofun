@@ -13,8 +13,9 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import type { FeatureCollection, GeoJSON } from 'geojson'
-import { buildStyle, EMPTY, lensVisibility, RELIEF_OCEAN, RELIEF_PHYSICAL } from './style'
+import { buildStyle, EMPTY, lensVisibility, RELIEF_OCEAN, RELIEF_PHYSICAL, skyFor } from './style'
 import type { Lens } from '../store'
+import type { Theme } from '../lib/theme'
 import { play } from '../lib/sound'
 import { daylightPolygon, subsolarPoint } from '../lib/sun'
 import { cachedJson, DAY } from '../lib/cache'
@@ -149,6 +150,11 @@ export async function setLens(lens: Lens) {
   applyVisibility()
   void applyOceanLayer()
   if (lens !== 'fisico' && lens !== 'satelite') setTerrain3d(false)
+}
+
+export async function setMapTheme(theme: Theme) {
+  const m = await ready
+  m.setSky(skyFor(theme))
 }
 
 export function setLabels(on: boolean) {

@@ -13,6 +13,18 @@
       rel="stylesheet"
     />
     <title>geofun · geografía para curiosos</title>
+    <script>
+      // Elige el tema antes de pintar, para no mostrar un instante el equivocado.
+      // Misma regla que resolveTheme en src/lib/theme.ts; los ajustes los guarda src/store.ts.
+      ;(function () {
+        var pref = 'sistema'
+        try {
+          pref = JSON.parse(localStorage.getItem('geofun-ajustes')).state.settings.theme || pref
+        } catch (e) {}
+        var light = pref === 'claro' || (pref === 'sistema' && matchMedia('(prefers-color-scheme: light)').matches)
+        document.documentElement.dataset.theme = light ? 'light' : 'dark'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -157,8 +157,10 @@ export function SectionTitle({ children, emoji }: { children: ReactNode; emoji?:
   )
 }
 
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">{children}</kbd>
+/** Tecla de atajo. Con onButton va dentro de un botón de color y toma el color de su texto. */
+export function Kbd({ children, onButton = false }: { children: ReactNode; onButton?: boolean }) {
+  const tone = onButton ? 'border-sobre-acento/30 bg-sobre-acento/10 text-sobre-acento' : 'border-white/15 bg-white/5 text-slate-300'
+  return <kbd className={`rounded-md border px-1.5 py-0.5 font-mono text-[11px] ${tone}`}>{children}</kbd>
 }
 
 /** Barra inferior del mapa: centrada, o corrida a la izquierda si el panel lateral está abierto. */

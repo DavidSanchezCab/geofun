@@ -8,6 +8,7 @@ import { homeCountry, loadCountries, NE, type CountryFeature } from '../../lib/g
 import { fmtArea, fmtInt, fmtWikidataDate, normalize } from '../../lib/text'
 import { Spinner, Tabs, useAsync, WikiCard } from '../../components/ui'
 import { play } from '../../lib/sound'
+import { accentText } from '../../lib/theme'
 
 type Tab = 'proyecciones' | 'tamano' | 'escala'
 
@@ -16,7 +17,7 @@ const loadLand = () => cachedJson<FeatureCollection>(`${NE}/ne_110m_land.geojson
 export default function ProjectionsView() {
   const [tab, setTab] = useState<Tab>('proyecciones')
   return (
-    <div className="fixed inset-0 z-10 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#1b2350_0%,#070b1a_60%)] px-4 pb-10 pt-24 md:px-8">
+    <div className="fixed inset-0 z-10 overflow-y-auto fondo-seccion px-4 pb-10 pt-24 md:px-8">
       <div className="mx-auto max-w-6xl">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -193,7 +194,7 @@ function ProjectionExplorer() {
           if (!items.length) return null
           return (
             <div key={k} className="mb-2">
-              <p className="px-2 pt-2 text-[11px] font-bold uppercase tracking-widest" style={{ color: PRESERVES[k].color }}>
+              <p className="px-2 pt-2 text-[11px] font-bold uppercase tracking-widest" style={{ color: accentText(PRESERVES[k].color) }}>
                 {PRESERVES[k].label}
               </p>
               {items.map((p) => (
@@ -263,7 +264,7 @@ function ProjectionInfo({ meta, famLabel, famColor, famQid }: { meta?: Projectio
         )}
       </div>
       <div className="glass rounded-3xl p-5">
-        <p className="text-xs font-bold uppercase tracking-widest" style={{ color: famColor }}>
+        <p className="text-xs font-bold uppercase tracking-widest" style={{ color: accentText(famColor) }}>
           Familia: {famLabel}
         </p>
         {fam?.wiki && <WikiCard key={fam.wiki.title} title={fam.wiki.title} lang={fam.wiki.lang} compact showImage={false} />}

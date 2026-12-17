@@ -11,6 +11,7 @@ import { capitalize, fmtInt, fmtKm, fmtWikidataDate } from '../../lib/text'
 import { fmtCoord } from '../../lib/geo'
 import { flyTo, pulseAt } from '../../map/core'
 import { play } from '../../lib/sound'
+import { accentText } from '../../lib/theme'
 
 const GLOSARIO = 'glosario:'
 
@@ -20,7 +21,7 @@ export default function WikiView() {
     document.getElementById('wiki-scroll')?.scrollTo({ top: 0 })
   }, [param])
   return (
-    <div className="fixed inset-0 z-10 bg-[radial-gradient(ellipse_at_top,#1e2a5a_0%,#070b1a_60%)]">
+    <div className="fixed inset-0 z-10 fondo-seccion">
       <div id="wiki-scroll" className="h-full overflow-y-auto px-4 pb-16 pt-24 md:px-8">
         <div className="mx-auto max-w-5xl">
           <WikiSearch />
@@ -115,7 +116,7 @@ function WikiHome() {
         <div className="mt-4 space-y-5">
           {groups.map((g) => (
             <div key={g}>
-              <p className="mb-2 text-xs font-bold uppercase tracking-widest" style={{ color: GROUPS[g].color }}>
+              <p className="mb-2 text-xs font-bold uppercase tracking-widest" style={{ color: accentText(GROUPS[g].color) }}>
                 {GROUPS[g].label}
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">

@@ -6,6 +6,8 @@ import { Welcome } from './components/Welcome'
 import { Spinner } from './components/ui'
 import { parseHash, useStore } from './store'
 import { setSfxEnabled } from './lib/sound'
+import { applyTheme, resolveTheme } from './lib/theme'
+import { setMapTheme } from './map/core'
 import { ExploreView } from './views/explore/ExploreView'
 
 const PlayView = lazy(() => import('./views/play/PlayView'))
@@ -28,6 +30,19 @@ export default function App() {
   }, [setRoute])
 
   useEffect(() => setSfxEnabled(sfx), [sfx])
+
+  const themePref = useStore((s) => s.settings.theme)
+  useEffect(() => {
+    const system = window.matchMedia('(prefers-color-scheme: light)')
+    const apply = () => {
+      const theme = resolveTheme(themePref, system.matches)
+      applyTheme(theme)
+      void setMapTheme(theme)
+    }
+    apply()
+    system.addEventListener('change', apply)
+    return () => system.removeEventListener('change', apply)
+  }, [themePref])
 
   const mapHidden = view === 'wiki' || view === 'proyecciones'
 

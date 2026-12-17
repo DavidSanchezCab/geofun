@@ -400,7 +400,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                 </p>
               </div>
               <button className="btn-primary shrink-0" onClick={next}>
-                Seguir <Kbd>Enter</Kbd>
+                Seguir <Kbd onButton>Enter</Kbd>
               </button>
             </div>
             {q.wiki && (

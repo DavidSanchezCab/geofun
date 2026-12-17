@@ -221,7 +221,7 @@ function MapControls({ onSurprise }: { onSurprise: () => void }) {
         <ControlButton onClick={() => void resetView()} label="Ver todo" icon="🔭" />
         <button
           onClick={onSurprise}
-          className="ml-1 flex items-center gap-2 rounded-2xl bg-linear-to-r from-sol to-coral px-3 py-2 text-sm font-bold text-ink-950 shadow-lg shadow-coral/20 transition hover:brightness-110 active:scale-95"
+          className="ml-1 flex items-center gap-2 rounded-2xl bg-linear-to-r from-sol to-coral px-3 py-2 text-sm font-bold text-sobre-acento shadow-lg shadow-coral/20 transition hover:brightness-110 active:scale-95"
         >
           <span aria-hidden>🎲</span>
           <span className="hidden sm:inline">¿Sabías que…?</span>

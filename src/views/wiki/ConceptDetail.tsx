@@ -7,6 +7,7 @@ import { firstSentences } from '../../lib/text'
 import { navigate, useStore } from '../../store'
 import { flyTo, pulseAt } from '../../map/core'
 import { play } from '../../lib/sound'
+import { accentText } from '../../lib/theme'
 
 /** Un concepto del glosario: definición (Wikipedia), con qué no confundirlo y ejemplos reales (Wikidata). */
 export function ConceptDetail({ id, compact = false }: { id: string; compact?: boolean }) {
@@ -30,7 +31,7 @@ export function ConceptDetail({ id, compact = false }: { id: string; compact?: b
           {concept.emoji}
         </span>
         <div>
-          <p className="text-xs font-bold uppercase tracking-widest" style={{ color: group.color }}>
+          <p className="text-xs font-bold uppercase tracking-widest" style={{ color: accentText(group.color) }}>
             {group.label}
           </p>
           <h2 className="font-display text-3xl font-bold text-white">{name}</h2>

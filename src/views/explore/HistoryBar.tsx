@@ -65,7 +65,7 @@ export function HistoryBar() {
               play('click')
               setPlaying((p) => !p)
             }}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-coral text-lg text-ink-950 shadow-lg hover:brightness-110"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-coral text-lg text-sobre-acento shadow-lg hover:brightness-110"
             aria-label={playing ? 'Pausar' : 'Reproducir la historia'}
           >
             {playing ? '⏸' : '▶'}

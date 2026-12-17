@@ -1,8 +1,9 @@
 // Estilo del mapa: un solo estilo con todas las fuentes y capas. Cada "lente" (geografía, físico,
 // océano, satélite, noche, historia) prende y apaga capas en vez de recargar el mapa entero.
-import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl'
+import type { ExpressionSpecification, LayerSpecification, SkySpecification, StyleSpecification } from 'maplibre-gl'
 import type { FeatureCollection } from 'geojson'
 import type { Lens } from '../store'
+import type { Theme } from '../lib/theme'
 
 export const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 
@@ -47,6 +48,16 @@ const countryFill: ExpressionSpecification = [
     1, COUNTRY_COLORS[0], 2, COUNTRY_COLORS[1], 3, COUNTRY_COLORS[2], 4, COUNTRY_COLORS[3],
     5, COUNTRY_COLORS[4], 6, COUNTRY_COLORS[5], COUNTRY_COLORS[6]],
 ]
+
+/** Cielo que se ve sobre el horizonte al inclinar el mapa: de noche con el tema oscuro, de día con el claro. */
+export function skyFor(theme: Theme): SkySpecification {
+  return {
+    'sky-color': theme === 'light' ? '#9cc4ee' : '#081538',
+    'horizon-color': theme === 'light' ? '#e8f1fb' : '#3b6db3',
+    'sky-horizon-blend': 0.6,
+    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0],
+  }
+}
 
 export function buildStyle(): StyleSpecification {
   const layers: GeoLayer[] = [
@@ -341,12 +352,7 @@ export function buildStyle(): StyleSpecification {
       selected: { default: '' },
     },
     projection: { type: 'globe' },
-    sky: {
-      'sky-color': '#081538',
-      'horizon-color': '#3b6db3',
-      'sky-horizon-blend': 0.6,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.8, 7, 0],
-    },
+    sky: skyFor('dark'),
     sources: {
       ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
       sat: {
