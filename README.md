@@ -46,7 +46,11 @@ npm run check      # tipos + lint + tests
 npm run build      # versión para publicar, en dist/
 ```
 
-Para publicar en una subcarpeta (por ejemplo GitHub Pages en `/geofun/`): `GEOFUN_BASE=/geofun/ npm run build`.
+Se publica sola en GitHub Pages (https://davidsanchezcab.github.io/geofun/) cada vez que se sube algo a `main`: lo hace `.github/workflows/pages.yml`, que corre `npm run check` y arma la app con `GEOFUN_BASE=/geofun/`.
+
+### Datos móviles
+
+Medido con un proxy que cuenta los bytes reales, en celular: abrir la app la primera vez baja unos 1,8 MB (600 KB de código y 1 MB de datos de Natural Earth, que quedan en caché); una sesión completa (un país, tres lentes, cinco preguntas, un artículo, proyecciones) unos 7 MB; volver a abrirla otro día, casi nada. Lo que más gasta es el lente Físico (relieve), que solo baja si se elige. Para que siga así: con el globo lejos no se piden mosaicos de OpenFreeMap (pesan 300-850 KB cada uno entre los zooms 2 y 3) y los juegos usan un mapa liviano.
 
 ## Estructura
 
