@@ -4,7 +4,23 @@ import { ErrorNote, Kbd, Spinner, useAsync, WikiCard } from '../../components/ui
 import { clearGameMarks, GAME_BY_ID, GAMES, yearScore, type GameDef, type Question } from './games'
 import { matchAnswer, fmtKm, fmtYear } from '../../lib/text'
 import { play } from '../../lib/sound'
-import { focusCountry, onMapClick, queryAt, setData, setHoverMode, setLabels, setLeanMap } from '../../map/core'
+import {
+  fitBounds,
+  focusCountry,
+  getCamera,
+  onMapClick,
+  pulseAt,
+  queryAt,
+  queryBox,
+  setCamera,
+  setData,
+  setHoverMode,
+  setLabels,
+  setLeanMap,
+  setPins,
+  type Camera,
+  type ScreenArea,
+} from '../../map/core'
 
 export default function PlayView() {
   const param = useStore((s) => s.param)
@@ -145,6 +161,41 @@ interface Result {
   points: number
   guess?: string
   km?: number
+  click?: [number, number]
+}
+
+/** Margen del toque, en píxeles de pantalla: igual con cualquier zoom. Si cayó sobre otro lugar, el margen es chico. */
+function touchMargin(onOther: boolean) {
+  const finger = window.matchMedia('(pointer: coarse)').matches
+  return onOther ? (finger ? 12 : 6) : finger ? 36 : 24
+}
+
+/** La parte del mapa que no tapan los carteles del juego. */
+function freeArea(top: HTMLElement | null, bottom: HTMLElement | null): ScreenArea {
+  const h = window.innerHeight
+  // De costado y abajo hay lugar extra para que el nombre que se pone debajo del punto no quede cortado.
+  const side = window.innerWidth > 900 ? 120 : 64
+  let t = (top?.getBoundingClientRect().bottom ?? 0) + 16
+  let b = h - (bottom?.getBoundingClientRect().top ?? h) + 36
+  const room = h - t - b
+  if (room < 140) {
+    const cut = (140 - room) / 2
+    t = Math.max(8, t - cut)
+    b = Math.max(8, b - cut)
+  }
+  return { top: t, bottom: b, left: side, right: side }
+}
+
+/** Agranda el recuadro para que entre también el toque (corrido una vuelta si cruza el meridiano 180). */
+function withPoint([[w, s], [e, n]]: [[number, number], [number, number]], [x, y]: [number, number]): [[number, number], [number, number]] {
+  const mid = (w + e) / 2
+  let lon = x
+  while (lon - mid > 180) lon -= 360
+  while (mid - lon > 180) lon += 360
+  return [
+    [Math.min(w, lon), Math.min(s, y)],
+    [Math.max(e, lon), Math.max(n, y)],
+  ]
 }
 
 function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter: string; count: number; mode: 'elegir' | 'escribir'; onExit: () => void }) {
@@ -159,6 +210,9 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   const [typed, setTyped] = useState('')
   const [year, setYear] = useState(1800)
   const inputRef = useRef<HTMLInputElement>(null)
+  const askRef = useRef<HTMLDivElement>(null)
+  const resultRef = useRef<HTMLDivElement>(null)
+  const cameraBefore = useRef<Camera | null>(null)
   const q = questions?.[i]
   const score = results.reduce((s, r) => s + r.points, 0)
   const done = !!questions && i >= questions.length
@@ -186,6 +240,9 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   useEffect(() => {
     if (!q) return
     clearGameMarks()
+    // Si al responder la anterior el mapa fue a mostrar la respuesta, vuelve a donde estaba.
+    if (cameraBefore.current) void setCamera(cameraBefore.current)
+    cameraBefore.current = null
     setLabels(game.labels)
     setTyped('')
     setHintsUsed(0)
@@ -214,11 +271,31 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   useEffect(() => {
     if (!q || q.kind !== 'map' || answered) return
     return onMapClick((e) => {
-      const hit = queryAt(e.point, q.hitLayers ?? [])[0]
-      const res = q.evaluate?.(hit, [e.lngLat.lng, e.lngLat.lat])
-      if (res) finish({ q, ...res })
+      const layers = q.hitLayers ?? []
+      const exact = queryAt(e.point, layers)[0]
+      // Un toque cerca de la respuesta cuenta (islas chicas, bordes, mapa sin zoom).
+      const near = q.isTarget ? queryBox(e.point, layers, touchMargin(!!exact)).find(q.isTarget) : undefined
+      const click: [number, number] = [e.lngLat.lng, e.lngLat.lat]
+      const res = q.evaluate?.(near ?? exact, click)
+      if (res) finish({ q, ...res, click })
     })
   }, [q, answered, finish])
+
+  // Al responder, el mapa muestra enseguida dónde estaba la respuesta (y el toque, si fue un error),
+  // en la parte que no tapan los carteles.
+  useEffect(() => {
+    if (!answered || !q?.reveal) return
+    const { bounds, label, name } = q.reveal
+    if (name) setPins([{ coord: label, label: name, color: '#22c55e', r: 5 }])
+    void pulseAt(label)
+    cameraBefore.current ??= getCamera()
+    const frame = requestAnimationFrame(() => {
+      // El toque entra en el encuadre si quedó cerca; si fue en la otra punta del mundo, manda la respuesta.
+      const target = answered.click && !answered.ok && (answered.km ?? 0) < 2500 ? withPoint(bounds, answered.click) : bounds
+      void fitBounds(target, { area: freeArea(askRef.current, resultRef.current), maxZoom: 5, duration: 900, sound: false })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [answered, q])
 
   const choose = (option: string) => {
     if (!q) return
@@ -289,7 +366,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
     <>
       {/* Pregunta */}
       <div className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-3">
-        <div className="glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 animate-fade-up" key={q.key}>
+        <div ref={askRef} className="glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 animate-fade-up" key={q.key}>
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>
               {game.emoji} {game.title} · {i + 1}/{questions.length}
@@ -381,7 +458,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
       {/* Resultado */}
       {answered && (
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-3">
-          <div className={`glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 ${answered.ok ? 'animate-pop' : 'animate-shake'}`}>
+          <div ref={resultRef} className={`glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 ${answered.ok ? 'animate-pop' : 'animate-shake'}`}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className={`font-display text-2xl font-bold ${answered.ok ? 'text-selva' : 'text-coral'}`}>
@@ -405,15 +482,36 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                 Seguir <Kbd onButton>Enter</Kbd>
               </button>
             </div>
-            {q.wiki && (
-              <div className="mt-3 max-h-52 overflow-y-auto rounded-2xl bg-ink-950/40 p-3">
-                <WikiCard title={q.wiki} compact showImage={false} />
-              </div>
-            )}
+            {q.wiki && (q.kind === 'map' ? <MoreAbout title={q.wiki} key={q.key} /> : <WikiBox title={q.wiki} />)}
           </div>
         </div>
       )}
     </>
+  )
+}
+
+function WikiBox({ title }: { title: string }) {
+  return (
+    <div className="mt-3 max-h-52 overflow-y-auto rounded-2xl bg-ink-950/40 p-3">
+      <WikiCard title={title} compact showImage={false} />
+    </div>
+  )
+}
+
+/** En los juegos de mapa el texto queda plegado, para que el cartel no tape la respuesta. */
+function MoreAbout({ title }: { title: string }) {
+  const [open, setOpen] = useState(false)
+  if (open) return <WikiBox title={title} />
+  return (
+    <button
+      className="mt-2 text-sm font-semibold text-slate-400 hover:text-white"
+      onClick={() => {
+        play('tick')
+        setOpen(true)
+      }}
+    >
+      📖 Leer sobre {title}
+    </button>
   )
 }
 

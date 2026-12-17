@@ -9,7 +9,7 @@ import { conceptQids, examplesOf } from '../../lib/landforms'
 import { CONCEPTS, CONCEPT_BY_ID, PLAYABLE_GROUPS } from '../../data/landforms'
 import { cachedJson, DAY } from '../../lib/cache'
 import { fmtYear, pick, sample, shuffle } from '../../lib/text'
-import { clearFeatureFlags, fitBounds, flyTo, focusCountry, pulseAt, setData, setFeatureFlag, setQuizLine } from '../../map/core'
+import { clearFeatureFlags, fitBounds, flyTo, focusCountry, pulseAt, setData, setFeatureFlag, setPins, setQuizLine } from '../../map/core'
 import type { Lens } from '../../store'
 
 export interface Question {
@@ -27,6 +27,10 @@ export interface Question {
   hitLayers?: string[]
   /** Evalúa un clic en el mapa: si acertó y, si no, a qué distancia quedó. */
   evaluate?: (f: MapGeoJSONFeature | undefined, lngLat: [number, number]) => { ok: boolean; guess?: string; km?: number }
+  /** Si este lugar del mapa es la respuesta: sirve para aceptar un toque que cayó cerca. */
+  isTarget?: (f: MapGeoJSONFeature) => boolean
+  /** Qué mostrar en el mapa al responder: dónde está la respuesta (y su nombre, si el mapa no lo muestra). */
+  reveal?: { bounds: [[number, number], [number, number]]; label: [number, number]; name?: string }
   onShow?: () => void
   onReveal?: (ok: boolean) => void
   hints?: string[]
@@ -73,9 +77,19 @@ async function continentFilters() {
   return [{ id: 'todos', label: '🌍 Todo el mundo' }, ...idx.continents.map((c) => ({ id: c, label: c }))]
 }
 
-function fitCountry(f: Feature<Geometry>, maxZoom = 5) {
+function boundsOf(f: Feature<Geometry>): [[number, number], [number, number]] {
   const [[w, s], [e, n]] = geoBounds(f)
-  void fitBounds(fitBoundsOf([w, s, e, n]), { maxZoom, sound: false })
+  return fitBoundsOf([w, s, e, n])
+}
+
+function fitCountry(f: Feature<Geometry>, maxZoom = 5) {
+  void fitBounds(boundsOf(f), { maxZoom, sound: false })
+}
+
+/** Lo que queda de mapa debajo del cartel de la pregunta (antes de responder no hay nada abajo). */
+function askArea() {
+  const desktop = window.innerWidth > 900
+  return { top: desktop ? 290 : 280, bottom: 24, left: desktop ? 80 : 24, right: desktop ? 80 : 24 }
 }
 
 // ---------------------------------------------------------------------------
@@ -119,10 +133,9 @@ export const GAMES: GameDef[] = [
             if (!ok) setQuizLine(lngLat, geoCentroid(f) as [number, number])
             return { ok, guess: id ? idx.byId.get(id)?.properties.name : undefined, km }
           },
-          onReveal: () => {
-            setFeatureFlag('countries', p.id, 'quiz', 'ok')
-            fitCountry(f)
-          },
+          isTarget: (hit) => hit.properties?.id === p.id,
+          reveal: { bounds: boundsOf(f), label: geoCentroid(f) as [number, number] },
+          onReveal: () => setFeatureFlag('countries', p.id, 'quiz', 'ok'),
         }
       })
     },
@@ -239,7 +252,7 @@ export const GAMES: GameDef[] = [
       setData('admin1-labels', null)
       setData('admin1-capitals', null)
       void focusCountry(f.properties.id)
-      fitCountry(f, 6)
+      void fitBounds(boundsOf(f), { maxZoom: 6, sound: false, area: askArea() })
       const withCap = data.provinces.filter((p) => p.capital)
       const capNames = withCap.map((p) => p.capital!)
       return sample(data.provinces, Math.min(count, data.provinces.length)).map((prov, i) => {
@@ -274,6 +287,9 @@ export const GAMES: GameDef[] = [
             if (!ok) setQuizLine(lngLat, prov.label)
             return { ok, guess: data.provinces.find((p) => p.key === key)?.name, km: ok ? 0 : distanceToFeatureKm(lngLat, prov.feature) }
           },
+          isTarget: (hit) => hit.properties?.key === prov.key,
+          // En el juego no hay nombres de provincias en el mapa: el de la respuesta se pone a mano.
+          reveal: { bounds: boundsOf(prov.feature), label: prov.label, name: prov.name },
           onReveal: () => setFeatureFlag('admin1', prov.key, 'quiz', 'ok'),
         }
       })
@@ -382,11 +398,8 @@ export const GAMES: GameDef[] = [
             if (!ok) setQuizLine(lngLat, center)
             return { ok, guess: hitName, km: ok ? 0 : distanceKm(lngLat, center) }
           },
-          onReveal: () => {
-            const c = geoCentroid(f) as [number, number]
-            void flyTo(c, 4, { sound: false })
-            void pulseAt(c)
-          },
+          isTarget: (hit) => hit.properties?.name_es === name,
+          reveal: { bounds: boundsOf(f), label: geoCentroid(f) as [number, number] },
         }
       })
     },
@@ -432,6 +445,7 @@ export function clearGameMarks() {
   clearFeatureFlags('admin1')
   clearFeatureFlags('marine')
   setQuizLine(null)
+  setPins([])
   void pulseAt(null)
 }
 

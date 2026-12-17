@@ -297,17 +297,61 @@ export async function flyTo(center: LngLatLike, zoom?: number, opts: { duration?
   m.flyTo({ center, zoom: zoom ?? Math.max(m.getZoom(), 4), duration: opts.duration ?? 2200, pitch: opts.pitch ?? m.getPitch(), essential: true })
 }
 
-export async function fitBounds(bounds: [[number, number], [number, number]], opts: { maxZoom?: number; padding?: number; sound?: boolean } = {}) {
+export interface ScreenArea {
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
+export async function fitBounds(
+  bounds: [[number, number], [number, number]],
+  opts: { maxZoom?: number; padding?: number; sound?: boolean; area?: ScreenArea; duration?: number } = {},
+) {
   const m = await ready
   state.spinning = false
   if (opts.sound !== false) play('whoosh')
   const pad = opts.padding ?? 60
-  // En escritorio el panel ocupa la derecha; en celular, la mitad de abajo.
+  // En escritorio el panel ocupa la derecha; en celular, la mitad de abajo. `area` dice el margen exacto.
   const desktop = window.innerWidth > 900
-  const padding = desktop
-    ? { top: pad + 40, bottom: pad, left: pad, right: 420 }
-    : { top: 70, bottom: Math.round(window.innerHeight * 0.55), left: 24, right: 24 }
-  m.fitBounds(bounds, { padding, maxZoom: opts.maxZoom ?? 6, duration: 2000, essential: true })
+  const padding =
+    opts.area ??
+    (desktop
+      ? { top: pad + 40, bottom: pad, left: pad, right: 420 }
+      : { top: 70, bottom: Math.round(window.innerHeight * 0.55), left: 24, right: 24 })
+  const cam = cameraFor(m, bounds, padding, opts.maxZoom ?? 6)
+  m.flyTo({ ...cam, duration: opts.duration ?? 2000, essential: true })
+}
+
+/** Cámara que encuadra `bounds` dentro del área libre. En el globo, si algo muy ancho (EE. UU. con Alaska y
+ * Hawái, Rusia) no entra en un área libre chica, MapLibre devuelve un zoom negativo y la cámara mira al polo
+ * sur: en ese caso se achican los márgenes hasta que entre. */
+function cameraFor(m: MLMap, bounds: [[number, number], [number, number]], padding: ScreenArea, maxZoom: number) {
+  let p = padding
+  for (let i = 0; i < 6; i++) {
+    const cam = m.cameraForBounds(bounds, { padding: p, maxZoom })
+    if (cam && (cam.zoom ?? 0) >= 1) return cam
+    p = { top: p.top * 0.7, bottom: p.bottom * 0.7, left: p.left * 0.7, right: p.right * 0.7 }
+  }
+  return m.cameraForBounds(bounds, { padding: 0, maxZoom }) ?? { center: m.getCenter(), zoom: m.getZoom() }
+}
+
+export interface Camera {
+  center: [number, number]
+  zoom: number
+  bearing: number
+  pitch: number
+}
+
+export function getCamera(): Camera | null {
+  if (!map) return null
+  const c = map.getCenter()
+  return { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() }
+}
+
+export async function setCamera(cam: Camera, duration = 800) {
+  const m = await ready
+  m.easeTo({ ...cam, duration, essential: true })
 }
 
 export async function resetView() {
