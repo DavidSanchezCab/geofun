@@ -2,6 +2,7 @@
 // lente) a través de estas funciones; el mapa vive una sola vez durante toda la sesión.
 import {
   Map as MLMap,
+  type ExpressionSpecification,
   Marker,
   setWorkerUrl,
   type GeoJSONSource,
@@ -13,7 +14,7 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import type { FeatureCollection, GeoJSON } from 'geojson'
-import { buildStyle, EMPTY, lensVisibility, RELIEF_OCEAN, RELIEF_PHYSICAL, skyFor } from './style'
+import { buildStyle, EMPTY, lensVisibility, LOW_ZOOM, lowZoomBackground, RELIEF_OCEAN, RELIEF_PHYSICAL, skyFor, WATER } from './style'
 import type { Lens } from '../store'
 import type { Theme } from '../lib/theme'
 import { play } from '../lib/sound'
@@ -30,7 +31,7 @@ let style: StyleSpecification
 let resolveReady: (m: MLMap) => void
 const ready = new Promise<MLMap>((r) => (resolveReady = r))
 
-const state = { lens: 'geografia' as Lens, labels: true, oceanLayer: null as string | null, spinning: true, interacted: false }
+const state = { lens: 'geografia' as Lens, labels: true, lean: false, oceanLayer: null as string | null, spinning: true, interacted: false }
 
 export const mapReady = () => ready
 export const getMap = () => map
@@ -38,6 +39,13 @@ export const getMap = () => map
 export function createMap(container: HTMLElement): MLMap {
   if (map) return map
   style = buildStyle()
+  // El mapa nace con las capas del lente inicial ya elegidas: si arrancara con todas prendidas,
+  // en el primer cuadro pediría mosaicos de relieve, satélite y luces de noche que no se ven.
+  const vis = lensVisibility(style, state.lens, { labels: state.labels })
+  for (const layer of style.layers) {
+    if (layer.id in vis) layer.layout = { ...layer.layout, visibility: vis[layer.id] ? 'visible' : 'none' } as typeof layer.layout
+    if (layer.id === 'hillshade') layer.minzoom = shadeMinZoom(state.lens)
+  }
   map = new MLMap({
     container,
     style,
@@ -82,6 +90,21 @@ async function loadBaseData() {
   cachedJson<FeatureCollection>(`${NE}/ne_50m_geography_marine_polys.geojson`, { ttl: 60 * DAY })
     .then((fc) => setData('marine', fc))
     .catch(() => {})
+  // Lagos y ciudades para cuando el mapa está lejos (debajo de LOW_ZOOM no se piden mosaicos de OpenFreeMap)
+  cachedJson<FeatureCollection>(`${NE}/ne_110m_lakes.geojson`, { ttl: 60 * DAY })
+    .then((fc) => setData('lakes-low', fc))
+    .catch(() => {})
+  cachedJson<FeatureCollection>(`${NE}/ne_110m_populated_places.geojson`, { ttl: 60 * DAY })
+    .then((fc) =>
+      setData('places-low', {
+        ...fc,
+        features: fc.features.map((f) => ({
+          ...f,
+          properties: { name: f.properties?.NAME_ES ?? f.properties?.NAME, capital: f.properties?.ADM0CAP === 1, rank: f.properties?.SCALERANK },
+        })),
+      }),
+    )
+    .catch(() => {})
   updateDaylight()
   setInterval(updateDaylight, 60_000)
 }
@@ -121,30 +144,60 @@ export function setData(source: string, data: GeoJSON | null) {
 function applyVisibility() {
   if (!map) return
   const vis = lensVisibility(style, state.lens, { labels: state.labels })
-  for (const [id, visible] of Object.entries(vis)) {
-    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
+  for (const layer of style.layers) {
+    if (!(layer.id in vis) || !map.getLayer(layer.id)) continue
+    // En el mapa liviano no se usa nada que baje mosaicos de OpenFreeMap ni del relieve
+    const heavy = state.lean && (('source' in layer && layer.source === 'ofm') || layer.id === 'hillshade')
+    map.setLayoutProperty(layer.id, 'visibility', vis[layer.id] && !heavy ? 'visible' : 'none')
   }
+  // Lo que reemplaza al mapa base con el globo lejos, en el mapa liviano vale para cualquier zoom
+  for (const id of LOW_ZOOM_LAYERS) {
+    const layer = style.layers.find((l) => l.id === id)
+    if (layer && map.getLayer(id)) map.setLayerZoomRange(id, layer.minzoom ?? 0, state.lean ? 24 : LOW_ZOOM)
+  }
+  if (map.getLayer('background')) map.setPaintProperty('background', 'background-color', backgroundFor(state.lens))
 }
 
-const BACKGROUND: Record<Lens, string> = {
-  geografia: '#efe9dc',
+const LOW_ZOOM_LAYERS = ['land-low', 'lakes-low', 'capitals-low', 'city-labels-low']
+
+/** En Geografía el relieve es un detalle: con el globo lejos no vale los ~100 KB por mosaico. */
+const shadeMinZoom = (lens: Lens) => (lens === 'geografia' ? LOW_ZOOM : 0)
+
+function backgroundFor(lens: Lens): string | ExpressionSpecification {
+  if (state.lean && (lens === 'geografia' || lens === 'historia')) return WATER[lens]
+  return BACKGROUND[lens]
+}
+
+/**
+ * Mapa liviano para los juegos: cada pregunta vuela a otro lado del mundo y los mosaicos de
+ * OpenFreeMap y del relieve costaban 3-4 MB por pregunta. Mientras se juega, el mapa se dibuja
+ * solo con lo que ya está descargado: países, lagos y capitales de Natural Earth.
+ */
+export async function setLeanMap(on: boolean) {
+  await ready
+  state.lean = on
+  applyVisibility()
+}
+
+const BACKGROUND: Record<Lens, string | ExpressionSpecification> = {
+  geografia: lowZoomBackground('geografia'),
   fisico: '#5c9e5a',
   oceano: '#0b2a5a',
   satelite: '#0b1220',
   noche: '#02040c',
-  historia: '#efe6cf',
+  historia: lowZoomBackground('historia'),
 }
 
 export async function setLens(lens: Lens) {
   const m = await ready
   state.lens = lens
   m.setGlobalStateProperty('lens', lens)
-  m.setPaintProperty('background', 'background-color', BACKGROUND[lens])
-  m.setPaintProperty('water', 'fill-color', lens === 'historia' ? '#a9c4d4' : '#1d4e89')
+  m.setPaintProperty('water', 'fill-color', lens === 'historia' ? WATER.historia : WATER.geografia)
   m.setPaintProperty('relief', 'color-relief-color', lens === 'oceano' ? RELIEF_OCEAN : RELIEF_PHYSICAL)
   m.setPaintProperty('hillshade', 'hillshade-exaggeration', lens === 'geografia' ? 0.28 : lens === 'oceano' ? 0.6 : 0.5)
   m.setPaintProperty('hillshade', 'hillshade-shadow-color', lens === 'geografia' ? '#4b5563' : '#1b2433')
   m.setPaintProperty('hillshade', 'hillshade-highlight-color', lens === 'fisico' ? 'rgba(255,255,255,0.35)' : '#ffffff')
+  m.setLayerZoomRange('hillshade', shadeMinZoom(lens), 24)
   if (lens === 'fisico') void loadPhysicalData()
   if (lens === 'oceano') void loadOceanData()
   applyVisibility()

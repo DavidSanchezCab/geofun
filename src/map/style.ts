@@ -15,6 +15,17 @@ const FONT_ITALIC = ['Noto Sans Italic']
 export const COUNTRY_COLORS = ['#f4b860', '#93d3b4', '#c3b5f7', '#f59f8b', '#f2a7c8', '#f6dc6b', '#b7dc8f']
 export const OCEAN = '#1d4e89'
 
+// Ahorro de datos: los mosaicos de OpenFreeMap entre los zooms 2 y 3 pesan 300-850 KB cada uno
+// (el globo gira y los vuelos del juego pasan por ahí), y a esa escala solo aportaban el agua y
+// las capitales. Debajo de LOW_ZOOM no se piden: el mar es el fondo, la tierra la pintan los
+// países de Natural Earth (que ya están cargados) y los lagos y capitales salen de archivos chicos.
+export const LOW_ZOOM = 4
+export const LAND = { geografia: '#efe9dc', historia: '#efe6cf' }
+export const WATER = { geografia: OCEAN, historia: '#a9c4d4' }
+/** Fondo de un lente con mapa base vectorial: agua debajo de LOW_ZOOM y tierra desde ahí. */
+export const lowZoomBackground = (lens: 'geografia' | 'historia'): ExpressionSpecification => ['step', ['zoom'], WATER[lens], LOW_ZOOM, LAND[lens]]
+const BY_LENS = (geografia: string, historia: string): ExpressionSpecification => ['match', ['global-state', 'lens'], 'historia', historia, geografia]
+
 const ALL: Lens[] = ['geografia', 'fisico', 'oceano', 'satelite', 'noche', 'historia']
 const LIGHT: Lens[] = ['geografia', 'fisico', 'historia']
 
@@ -61,7 +72,7 @@ export function skyFor(theme: Theme): SkySpecification {
 
 export function buildStyle(): StyleSpecification {
   const layers: GeoLayer[] = [
-    L({ id: 'background', type: 'background', paint: { 'background-color': '#efe9dc' } }, ALL),
+    L({ id: 'background', type: 'background', paint: { 'background-color': lowZoomBackground('geografia') } }, ALL),
 
     // ---- Bases raster
     L({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 200 } }, ['satelite']),
@@ -70,6 +81,7 @@ export function buildStyle(): StyleSpecification {
 
     // ---- Agua y tierra (vectorial de OpenFreeMap)
     L({ id: 'water', type: 'fill', source: 'ofm', 'source-layer': 'water', paint: { 'fill-color': OCEAN } }, ['historia']),
+    L({ id: 'land-low', type: 'fill', source: 'countries', maxzoom: LOW_ZOOM, paint: { 'fill-color': BY_LENS(LAND.geografia, LAND.historia) } }, ['geografia', 'historia']),
     L({
       id: 'countries-fill', type: 'fill', source: 'countries',
       paint: {
@@ -94,6 +106,7 @@ export function buildStyle(): StyleSpecification {
     }, ['geografia', 'fisico', 'oceano']),
 
     L({ id: 'water-over', type: 'fill', source: 'ofm', 'source-layer': 'water', paint: { 'fill-color': OCEAN } }, ['geografia']),
+    L({ id: 'lakes-low', type: 'fill', source: 'lakes-low', maxzoom: LOW_ZOOM, paint: { 'fill-color': BY_LENS(WATER.geografia, WATER.historia) } }, ['geografia', 'historia']),
 
     // ---- Historia
     L({
@@ -259,6 +272,27 @@ export function buildStyle(): StyleSpecification {
       paint: { 'text-color': '#7f1d1d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
     }, ['geografia', 'satelite', 'fisico'], true),
     L({
+      id: 'capitals-low', type: 'circle', source: 'places-low', minzoom: 2.5, maxzoom: LOW_ZOOM, filter: ['==', ['get', 'capital'], true],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2.5, 2.5, 8, 5],
+        'circle-color': ['match', ['global-state', 'lens'], 'noche', '#fde68a', '#ffffff'],
+        'circle-stroke-color': '#111827', 'circle-stroke-width': 1.5,
+      },
+    }, ['geografia', 'satelite', 'noche'], true),
+    L({
+      id: 'city-labels-low', type: 'symbol', source: 'places-low', minzoom: 3, maxzoom: LOW_ZOOM,
+      layout: {
+        'text-field': ['get', 'name'], 'text-font': ['case', ['get', 'capital'], ['literal', FONT_BOLD], ['literal', FONT]],
+        'text-size': ['case', ['get', 'capital'], 11.5, 10],
+        'text-anchor': 'bottom', 'text-offset': [0, -0.4], 'symbol-sort-key': ['get', 'rank'],
+      },
+      paint: {
+        'text-color': ['match', ['global-state', 'lens'], 'satelite', '#ffffff', 'noche', '#fef3c7', '#111827'],
+        'text-halo-color': ['match', ['global-state', 'lens'], 'satelite', '#111827', 'noche', '#0f172a', 'rgba(255,255,255,0.9)'],
+        'text-halo-width': 1.4,
+      },
+    }, ['geografia', 'satelite', 'noche', 'fisico'], true),
+    L({
       id: 'capitals', type: 'circle', source: 'ofm', 'source-layer': 'place', minzoom: 2.5,
       filter: ['all', ['==', ['get', 'class'], 'city'], ['==', ['get', 'capital'], 2]],
       paint: {
@@ -354,7 +388,7 @@ export function buildStyle(): StyleSpecification {
     projection: { type: 'globe' },
     sky: skyFor('dark'),
     sources: {
-      ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
+      ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', minzoom: LOW_ZOOM, attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
       sat: {
         type: 'raster', tileSize: 256, maxzoom: 19,
         tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
@@ -379,6 +413,8 @@ export function buildStyle(): StyleSpecification {
         tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
       },
       countries: { type: 'geojson', data: EMPTY, promoteId: 'id', attribution: 'Natural Earth' },
+      'lakes-low': { type: 'geojson', data: EMPTY },
+      'places-low': { type: 'geojson', data: EMPTY },
       'country-labels': { type: 'geojson', data: EMPTY },
       marine: { type: 'geojson', data: EMPTY, generateId: true },
       regions: { type: 'geojson', data: EMPTY, generateId: true },

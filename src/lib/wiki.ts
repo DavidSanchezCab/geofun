@@ -211,6 +211,17 @@ export async function titleForQid(qid: string): Promise<string | null> {
 }
 
 /** Miniaturas de varios artículos en un solo pedido. */
+/**
+ * La imagen principal de un artículo a un ancho razonable. La original suele pesar más de 1 MB;
+ * 960 px es uno de los anchos que Wikimedia ya tiene generados y alcanza para celular y compu.
+ */
+export function pageImage(s: Pick<WikiSummary, 'thumbnail' | 'originalimage'>, width = 960): string | undefined {
+  const original = s.originalimage
+  if (!s.thumbnail) return original?.source
+  if (original && original.width <= width) return original.source
+  return s.thumbnail.source.replace(/\/\d+px-/, `/${width}px-`)
+}
+
 export async function thumbnails(titles: string[], size = 240): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const unique = Array.from(new Set(titles.filter(Boolean)))

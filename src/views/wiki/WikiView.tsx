@@ -3,7 +3,7 @@ import { navigate, useStore } from '../../store'
 import { ErrorNote, Fact, SectionTitle, Spinner, useAsync } from '../../components/ui'
 import { CONCEPTS, GROUPS, type LandformGroup } from '../../data/landforms'
 import { ConceptDetail } from './ConceptDetail'
-import { geosearch, intro, onThisDay, pageUrl, searchFullText, searchTitles, sectionParagraphs, sections, summary, type SearchHit } from '../../lib/wiki'
+import { geosearch, intro, onThisDay, pageImage, pageUrl, searchFullText, searchTitles, sectionParagraphs, sections, summary, type SearchHit } from '../../lib/wiki'
 import { entityFacts, type Fact as WdFact } from '../../lib/wikidata'
 import { conceptForTypes, itemTypes } from '../../lib/landforms'
 import { randomCuriosity, type Curiosity } from '../../lib/curiosities'
@@ -252,7 +252,7 @@ function Article({ title }: { title: string }) {
 
   if (loading) return <Spinner label="Abriendo el artículo…" />
   if (!sum) return <ErrorNote text={`No encontré «${title}» en Wikipedia.`} />
-  const img = sum.originalimage?.source ?? sum.thumbnail?.source
+  const img = pageImage(sum)
   const content = (secs ?? []).filter((s) => s.level === '2' && !/v[eé]ase|referencias|notas|bibliograf|enlaces|fuentes/i.test(s.line))
 
   return (

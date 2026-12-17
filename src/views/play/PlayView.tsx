@@ -4,7 +4,7 @@ import { ErrorNote, Kbd, Spinner, useAsync, WikiCard } from '../../components/ui
 import { clearGameMarks, GAME_BY_ID, GAMES, yearScore, type GameDef, type Question } from './games'
 import { matchAnswer, fmtKm, fmtYear } from '../../lib/text'
 import { play } from '../../lib/sound'
-import { focusCountry, onMapClick, queryAt, setData, setHoverMode, setLabels } from '../../map/core'
+import { focusCountry, onMapClick, queryAt, setData, setHoverMode, setLabels, setLeanMap } from '../../map/core'
 
 export default function PlayView() {
   const param = useStore((s) => s.param)
@@ -169,9 +169,11 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
     openPanel(null)
     setLens(game.lens)
     setLabels(game.labels)
+    void setLeanMap(true)
     setHoverMode(game.hover ?? [], false)
     return () => {
       clearGameMarks()
+      void setLeanMap(false)
       setLabels(true)
       setHoverMode(null)
       setData('admin1', null)
