@@ -52,6 +52,10 @@ Se publica sola en GitHub Pages (https://davidsanchezcab.github.io/geofun/) cada
 
 Medido con un proxy que cuenta los bytes reales, en celular: abrir la app la primera vez baja unos 1,8 MB (600 KB de código y 1 MB de datos de Natural Earth, que quedan en caché); una sesión completa (un país, tres lentes, cinco preguntas, un artículo, proyecciones) unos 7 MB; volver a abrirla otro día, casi nada. Lo que más gasta es el lente Físico (relieve), que solo baja si se elige. Para que siga así: con el globo lejos no se piden mosaicos de OpenFreeMap (pesan 300-850 KB cada uno entre los zooms 2 y 3) y los juegos usan un mapa liviano.
 
+### Líneas de tiempo
+
+Consultarlas en vivo a Wikidata tarda de 2 a 24 segundos según el país y la hora. Las de los países del G20 (la lista también sale de Wikidata) se arman al publicar con `npm run precargar` y viajan con la app como archivos de unos 3 KB comprimidos: abren al instante y se bajan apenas se abre el país. La publicación corre también los lunes para que se renueven. Las demás se consultan en vivo y quedan guardadas 30 días; vencidas, se muestran igual mientras se renuevan por detrás.
+
 ## Estructura
 
 ```

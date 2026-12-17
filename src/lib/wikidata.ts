@@ -7,10 +7,12 @@ const ENDPOINT = 'https://query.wikidata.org/sparql'
 type Binding = Record<string, { type: string; value: string; 'xml:lang'?: string }>
 export type Row = Record<string, string>
 
-export async function sparql(query: string, ttl = 7 * DAY): Promise<Row[]> {
+/** `swr`: si lo guardado ya venció, se devuelve igual al instante y se renueva por detrás. */
+export async function sparql(query: string, ttl = 7 * DAY, swr = false): Promise<Row[]> {
   const url = `${ENDPOINT}?format=json&query=${encodeURIComponent(query)}`
   const data = await cachedJson<{ results: { bindings: Binding[] } }>(url, {
     ttl,
+    swr,
     key: `sparql:${hashKey(query)}`,
     init: { headers: { Accept: 'application/sparql-results+json' } },
   })
@@ -271,7 +273,12 @@ function rowsToEvents(rows: Row[]): HistEvent[] {
 /** Hechos más conocidos de un país y de los estados que lo precedieron, ordenados por fecha.
  * Wikidata encadena predecesores muy lejos (Brasil → Portugal → … → califatos), así que los hechos de
  * estados anteriores solo entran si pasaron dentro del territorio actual (`inside`). */
-export async function countryTimeline(countryQid: string, inside?: (coord: [number, number]) => boolean, limit = 70): Promise<HistEvent[]> {
+export async function countryTimeline(
+  countryQid: string,
+  inside?: (coord: [number, number]) => boolean,
+  limit = 70,
+  ttl = 30 * DAY,
+): Promise<HistEvent[]> {
   const q = `SELECT ?e ?eLabel ?date ?type ?typeLabel ?sl ?coord ?art ?state WHERE {
     { SELECT DISTINCT ?state WHERE { wd:${countryQid} wdt:P1365* ?state } LIMIT 40 }
     VALUES ?type { ${TYPE_VALUES} }
@@ -282,7 +289,8 @@ export async function countryTimeline(countryQid: string, inside?: (coord: [numb
     OPTIONAL { ?art schema:about ?e ; schema:isPartOf <https://es.wikipedia.org/> }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "es". }
   } ORDER BY DESC(?sl) LIMIT ${limit * 4}`
-  const events = rowsToEvents(await sparql(q)).filter((e) => e.state === countryQid || (inside && e.coord && inside(e.coord)))
+  // Tarda varios segundos: se guarda un mes y, vencida, se muestra igual mientras se renueva.
+  const events = rowsToEvents(await sparql(q, ttl, true)).filter((e) => e.state === countryQid || (inside && e.coord && inside(e.coord)))
   // Variedad: no más de la mitad de batallas, así entran tratados, revoluciones, etc.
   const battles = events.filter((e) => e.type === 'Q178561' || e.type === 'Q1261499')
   const others = events.filter((e) => e.type !== 'Q178561' && e.type !== 'Q1261499')

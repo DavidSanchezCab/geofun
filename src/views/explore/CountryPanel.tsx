@@ -10,6 +10,7 @@ import { play } from '../../lib/sound'
 import { fitBounds, flyTo, focusCountry, pulseAt, selectCountry, setData } from '../../map/core'
 import { geoBounds } from 'd3-geo'
 import { Timeline } from './Timeline'
+import { prefetchTimeline } from '../../lib/timeline'
 
 type CountryPanelState = Extract<Panel, { kind: 'country' }>
 
@@ -21,6 +22,11 @@ export function CountryPanel({ panel }: { panel: CountryPanelState }) {
   useEffect(() => {
     void selectCountry(panel.id)
   }, [panel.id])
+  // Si la línea de tiempo del país viene precargada, se baja ya (pesa poco) para que Historia abra al instante.
+  const qid = idx?.byId.get(panel.id)?.properties.qid
+  useEffect(() => {
+    if (qid) prefetchTimeline(qid)
+  }, [qid])
   if (!idx) return <Spinner />
   if (!f) return <ErrorNote text="No encontré ese país." />
   const p = f.properties
@@ -58,7 +64,7 @@ export function CountryPanel({ panel }: { panel: CountryPanelState }) {
       <div className="mt-4">
         {tab === 'resumen' && <Summary id={p.id} />}
         {tab === 'provincias' && <Provinces id={p.id} provinceKey={panel.provinceKey} />}
-        {tab === 'historia' && <Timeline countryQid={p.qid} countryName={p.name} countryId={p.id} />}
+        {tab === 'historia' && <Timeline countryQid={p.qid} countryName={p.name} />}
       </div>
     </div>
   )

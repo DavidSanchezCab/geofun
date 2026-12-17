@@ -29,6 +29,8 @@ export interface CacheOptions {
   /** Clave alternativa (por ejemplo, para consultas largas). */
   key?: string
   init?: RequestInit
+  /** Si lo guardado venció, devolverlo igual al instante y pedir el dato nuevo por detrás. */
+  swr?: boolean
 }
 
 export async function cachedJson<T>(url: string, opts: CacheOptions = {}): Promise<T> {
@@ -40,6 +42,19 @@ export async function cachedJson<T>(url: string, opts: CacheOptions = {}): Promi
   const job = (async () => {
     const ttl = opts.ttl ?? 7 * DAY
     const cache = await openCache()
+    const fromNetwork = async () => {
+      const res = await fetch(url, opts.init)
+      if (!res.ok) throw new Error(`HTTP ${res.status} (${new URL(url, globalThis.location?.href).hostname})`)
+      const text = await res.text()
+      const data = JSON.parse(text)
+      memory.set(key, data)
+      if (cache) {
+        cache
+          .put(key, new Response(text, { headers: { 'content-type': 'application/json', [STAMP]: String(Date.now()) } }))
+          .catch(() => {})
+      }
+      return data
+    }
     let stale: unknown = undefined
     if (cache) {
       const hit = await cache.match(key)
@@ -50,21 +65,16 @@ export async function cachedJson<T>(url: string, opts: CacheOptions = {}): Promi
           memory.set(key, data)
           return data
         }
+        if (data !== undefined && opts.swr) {
+          memory.set(key, data)
+          fromNetwork().catch(() => {})
+          return data
+        }
         stale = data
       }
     }
     try {
-      const res = await fetch(url, opts.init)
-      if (!res.ok) throw new Error(`HTTP ${res.status} (${new URL(url).hostname})`)
-      const text = await res.text()
-      const data = JSON.parse(text)
-      memory.set(key, data)
-      if (cache) {
-        cache
-          .put(key, new Response(text, { headers: { 'content-type': 'application/json', [STAMP]: String(Date.now()) } }))
-          .catch(() => {})
-      }
-      return data
+      return await fromNetwork()
     } catch (err) {
       // Sin red o servicio caído: mejor un dato viejo que nada.
       if (stale !== undefined) {

@@ -1,25 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorNote, SectionTitle, Spinner, useAsync, WikiCard } from '../../components/ui'
-import { countryFacts, countryTimeline, EVENT_TYPES, type HistEvent } from '../../lib/wikidata'
+import { countryFacts, EVENT_TYPES, type HistEvent } from '../../lib/wikidata'
+import { timelineOf } from '../../lib/timeline'
 import { sectionParagraphs, sections } from '../../lib/wiki'
 import { centuryOf, fmtWikidataDate } from '../../lib/text'
 import { play } from '../../lib/sound'
 import { flyTo, pulseAt, setPins } from '../../map/core'
-import { distanceToFeatureKm, loadCountries } from '../../lib/geo'
 
 /** Secciones de Wikipedia que no son parte del relato (notas, bibliografía…). */
 const NOT_CONTENT = /v[eé]ase tambi[eé]n|referencias|notas|bibliograf|enlaces externos|fuentes|lecturas|galer[ií]a/i
 
 export const PIN_EVENT = 'geofun:pin'
 
-export function Timeline({ countryQid, countryName, countryId }: { countryQid: string; countryName: string; countryId: string }) {
+export function Timeline({ countryQid, countryName }: { countryQid: string; countryName: string }) {
   const { data: facts } = useAsync(() => countryFacts(countryQid), [countryQid])
-  const { data: events, loading, error } = useAsync(async () => {
-    const idx = await loadCountries()
-    const f = idx.byId.get(countryId)
-    // Un hecho de un estado anterior cuenta si pasó dentro del país actual o a menos de 150 km (batallas navales, costas).
-    return countryTimeline(countryQid, f ? (c) => distanceToFeatureKm(c, f) < 150 : undefined)
-  }, [countryQid, countryId])
+  const { data: events, loading, error } = useAsync(() => timelineOf(countryQid), [countryQid])
   const [open, setOpen] = useState<string | null>(null)
   const listRef = useRef<HTMLOListElement>(null)
 
@@ -65,7 +60,7 @@ export function Timeline({ countryQid, countryName, countryId }: { countryQid: s
 
       {facts?.historyArticle && <Eras title={facts.historyArticle} />}
 
-      {loading && <Spinner label="Armando la línea de tiempo…" />}
+      {loading && <Spinner label="Armando la línea de tiempo con Wikidata (la primera vez puede tardar unos segundos)…" />}
       {error && <ErrorNote />}
       {events && events.length === 0 && <p className="text-sm text-slate-400">Wikidata no tiene hechos fechados para este país.</p>}
 
