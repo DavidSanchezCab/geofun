@@ -40,3 +40,14 @@ describe('textos de Wikidata que no se muestran', () => {
     expect(isQidLabel('Guam')).toBe(false)
   })
 })
+
+describe('nombres de lugares', () => {
+  it('prefieren el título del artículo a una etiqueta rota', async () => {
+    const { displayName } = await import('../wikidata')
+    expect(displayName('provincia en Indonesia', 'Provincia de Bengkulu')).toBe('Provincia de Bengkulu')
+    expect(displayName('Cuchillo amarillo', 'Yellowknife')).toBe('Yellowknife')
+    expect(displayName('Hyderabad', 'Hyderabad (India)')).toBe('Hyderabad')
+    expect(displayName('castello', 'Anexo:Municipios de San Marino')).toBe('castello')
+    expect(displayName('Q123', undefined)).toBeUndefined()
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtHistYear, parseHistFile } from '../history'
+import { fmtHistYear, histLabelPoints, parseHistFile } from '../history'
 import { daylightPolygon, subsolarPoint } from '../sun'
 import { lastDateFromDomains } from '../ocean'
 import { zoomFor } from '../landforms'
@@ -58,5 +58,33 @@ describe('textos de Wikipedia', () => {
   })
   it('no toca textos sin coordenadas', () => {
     expect(cleanInlineCoords('en Nueva York (Estados Unidos), un incendio.')).toBe('en Nueva York (Estados Unidos), un incendio.')
+  })
+})
+
+describe('rutas', () => {
+  it('una dirección con un «%» suelto no rompe la app', async () => {
+    const { parseHash } = await import('../../store')
+    expect(parseHash('#/wiki/R%C3%ADo_Tajo')).toEqual({ view: 'wiki', param: 'Río Tajo' })
+    expect(parseHash('#/wiki/100%')).toEqual({ view: 'wiki', param: '100%' })
+    expect(parseHash('#/cualquiercosa')).toEqual({ view: 'explorar', param: null })
+  })
+})
+
+describe('nombres en el mapa histórico', () => {
+  it('cada estado lleva un solo nombre, en su pedazo más grande', () => {
+    const sq = (x: number, y: number, size: number) => [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]
+    const fc = {
+      type: 'FeatureCollection' as const,
+      features: [
+        { type: 'Feature' as const, properties: { NAME: 'Philippines', nameEs: 'Filipinas', c: '' }, geometry: { type: 'MultiPolygon' as const, coordinates: [sq(0, 0, 1), sq(10, 10, 4), sq(20, 0, 2)] } },
+        { type: 'Feature' as const, properties: { NAME: 'Philippines', nameEs: 'Filipinas', c: '' }, geometry: { type: 'Polygon' as const, coordinates: sq(30, 0, 1) } },
+        // dibujado al revés: igual cuenta
+        { type: 'Feature' as const, properties: { NAME: 'Ming Chinese Empire', c: '' }, geometry: { type: 'Polygon' as const, coordinates: [sq(50, 0, 2)[0].slice().reverse()] } },
+      ],
+    }
+    const pts = histLabelPoints(fc)
+    expect(pts.features.map((f) => f.properties.name)).toEqual(['Filipinas', 'Ming Chinese Empire'])
+    expect(pts.features[0].geometry.coordinates).toEqual([12, 12])
+    expect(pts.features[1].geometry.coordinates).toEqual([51, 1])
   })
 })

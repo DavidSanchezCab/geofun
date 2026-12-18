@@ -41,6 +41,8 @@ interface State {
   settings: Settings
   mapReady: boolean
   toast: { id: number; text: string; tone?: 'info' | 'ok' | 'bad' } | null
+  welcome: boolean // la bienvenida de la primera visita todavía no se vio
+  closeWelcome: () => void
   setLens: (lens: Lens) => void
   setGlobe: (globe: boolean) => void
   setTerrain3d: (on: boolean) => void
@@ -51,6 +53,24 @@ interface State {
   setRoute: (view: View, param: string | null) => void
   setMapReady: (ready: boolean) => void
   showToast: (text: string, tone?: 'info' | 'ok' | 'bad') => void
+}
+
+const WELCOME_KEY = 'geofun-bienvenida'
+
+function readFlag(key: string): boolean {
+  try {
+    return !!localStorage.getItem(key)
+  } catch {
+    return true // sin localStorage (pruebas, modo privado estricto) no se muestra
+  }
+}
+
+function writeFlag(key: string) {
+  try {
+    localStorage.setItem(key, '1')
+  } catch {
+    // sin localStorage no se recuerda, y no pasa nada
+  }
 }
 
 export const useStore = create<State>()(
@@ -67,12 +87,22 @@ export const useStore = create<State>()(
       settings: { sfx: true, ambient: false, theme: 'sistema' },
       mapReady: false,
       toast: null,
+      welcome: !readFlag(WELCOME_KEY),
+      closeWelcome: () => {
+        writeFlag(WELCOME_KEY)
+        set({ welcome: false })
+      },
       setLens: (lens) => set({ lens }),
       setGlobe: (globe) => set({ globe }),
       setTerrain3d: (terrain3d) => set({ terrain3d }),
       setOceanLayer: (oceanLayer) => set({ oceanLayer }),
       setHistYear: (histYear) => set({ histYear }),
-      openPanel: (panel) => set({ panel }),
+      // Quien ya abrió un país (por ejemplo, buscándolo mientras cargaba el mundo) no necesita la bienvenida:
+      // si no, le saltaba encima del país que estaba mirando.
+      openPanel: (panel) => {
+        if (panel) writeFlag(WELCOME_KEY)
+        set(panel ? { panel, welcome: false } : { panel })
+      },
       setSettings: (s) => set((st) => ({ settings: { ...st.settings, ...s } })),
       setRoute: (view, param) => set({ view, param }),
       setMapReady: (mapReady) => set({ mapReady }),
@@ -99,7 +129,14 @@ const VIEWS: View[] = ['explorar', 'jugar', 'wiki', 'proyecciones']
 export function parseHash(hash = location.hash): { view: View; param: string | null } {
   const [, rawView, ...rest] = hash.replace(/^#/, '').split('/')
   const view = (VIEWS as string[]).includes(rawView) ? (rawView as View) : 'explorar'
-  const param = rest.length ? decodeURIComponent(rest.join('/')).replace(/_/g, ' ') : null
+  const raw = rest.join('/')
+  let decoded = raw
+  try {
+    decoded = decodeURIComponent(raw)
+  } catch {
+    // Una dirección escrita a mano con un «%» suelto (#/wiki/100%) no se puede decodificar: se usa tal cual.
+  }
+  const param = rest.length ? decoded.replace(/_/g, ' ') : null
   return { view, param }
 }
 

@@ -15,6 +15,7 @@ export interface Province {
   shapeName: string
   qid?: string
   capital?: string
+  capitalAlt?: string[]
   capitalCoord?: [number, number] | null
   population?: number
   article?: string
@@ -80,7 +81,7 @@ export function matchNames(shapeNames: string[], subs: Subdivision[], kind = '')
   shapeNames.forEach((name, s) => {
     const a = key(name)
     subs.forEach((sub, w) => {
-      const names = [sub.name, sub.nameEn ?? ''].filter(Boolean).map(key)
+      const names = [sub.name, sub.label ?? '', sub.nameEn ?? ''].filter(Boolean).map(key)
       let score = 0
       for (const b of names) {
         if (!a || !b) continue
@@ -227,6 +228,7 @@ export async function loadAdmin1(iso3: string, qid: string): Promise<Admin1Data 
       shapeName: f.properties.shapeName,
       qid: sub?.qid,
       capital: sub?.capital,
+      capitalAlt: sub?.capitalAlt,
       capitalCoord: sub?.capitalCoord,
       population: sub?.population,
       article: sub?.article,

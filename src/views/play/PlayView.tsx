@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getRecord, navigate, saveRecord, useStore } from '../../store'
 import { ErrorNote, Kbd, Spinner, useAsync, WikiCard } from '../../components/ui'
 import { clearGameMarks, GAME_BY_ID, GAMES, yearScore, type GameDef, type Question } from './games'
-import { matchAnswer, fmtKm, fmtYear } from '../../lib/text'
+import { matchAnswer, fmtKm, fmtYear, normalize } from '../../lib/text'
 import { play } from '../../lib/sound'
 import {
   fitBounds,
@@ -73,7 +73,8 @@ function GameSetup({ game, initialFilter }: { game: GameDef; initialFilter?: str
   const [mode, setMode] = useState<'elegir' | 'escribir'>('elegir')
   const [started, setStarted] = useState(false)
   useEffect(() => {
-    if (!filter && filters?.length) setFilter(filters[0].id)
+    // Sin filtro, o con uno que no existe (una dirección escrita a mano: #/jugar/donde:Narnia), va el primero.
+    if (filters?.length && !filters.some((f) => f.id === filter)) setFilter(filters[0].id)
   }, [filters, filter])
 
   if (started) return <GameRun game={game} filter={filter} count={count} mode={mode} onExit={() => setStarted(false)} />
@@ -140,7 +141,7 @@ function GameSetup({ game, initialFilter }: { game: GameDef; initialFilter?: str
         </div>
         <button
           className="btn-primary mt-6 w-full py-3 text-base"
-          disabled={!!game.filters && !filter}
+          disabled={!!game.filters && !filters?.some((f) => f.id === filter)}
           onClick={() => {
             play('streak')
             setStarted(true)
@@ -148,7 +149,7 @@ function GameSetup({ game, initialFilter }: { game: GameDef; initialFilter?: str
         >
           ¡Empezar!
         </button>
-        <p className="mt-3 text-center text-xs text-slate-500">
+        <p className="solo-teclado mt-3 text-center text-xs text-slate-500">
           Atajos: <Kbd>1</Kbd>–<Kbd>4</Kbd> elegir · <Kbd>Enter</Kbd> confirmar/seguir · <Kbd>P</Kbd> pista
         </p>
       </div>
@@ -223,7 +224,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   const [hintsUsed, setHintsUsed] = useState(0)
   const [streak, setStreak] = useState(0)
   const [typed, setTyped] = useState('')
-  const [year, setYear] = useState(1800)
+  const [year, setYear] = useState<number | ''>(1800)
   const inputRef = useRef<HTMLInputElement>(null)
   const askRef = useRef<HTMLDivElement>(null)
   const resultRef = useRef<HTMLDivElement>(null)
@@ -306,18 +307,22 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
 
   const choose = (option: string) => {
     if (!q) return
-    const ok = matchAnswer(option, q.accepted ?? [q.answer]).ok
+    // Al elegir no se perdonan errores de tipeo: «Austria» no puede valer por «Australia».
+    const ok = (q.accepted ?? [q.answer]).some((a) => normalize(a) === normalize(option))
     finish({ q, ok, guess: option })
   }
   const submitTyped = () => {
     if (!q || !typed.trim()) return
-    const m = matchAnswer(typed, q.accepted ?? [q.answer])
+    const m = matchAnswer(typed, q.accepted ?? [q.answer], q.rivals)
     finish({ q, ok: m.ok, guess: typed + (m.ok && !m.exact ? ` (se escribe «${m.matched}»)` : '') })
   }
   const submitYear = () => {
-    if (!q?.year && q?.year !== 0) return
-    const pts = yearScore(year, q.year)
-    finish({ q, ok: pts >= 60, guess: fmtYear(year), km: Math.abs(year - q.year) }, pts)
+    if ((!q?.year && q?.year !== 0) || year === '') return
+    const [lo, hi] = q.yearRange ?? [-Infinity, Infinity]
+    const guess = Math.max(lo, Math.min(hi, Math.round(year)))
+    setYear(guess)
+    const pts = yearScore(guess, q.year)
+    finish({ q, ok: pts >= 60, guess: fmtYear(guess), km: Math.abs(guess - q.year) }, pts)
   }
   const next = () => {
     play('click')
@@ -420,7 +425,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                   type="range"
                   min={q.yearRange?.[0] ?? 0}
                   max={q.yearRange?.[1] ?? 2025}
-                  value={year}
+                  value={year === '' ? Math.round(((q.yearRange?.[0] ?? 0) + (q.yearRange?.[1] ?? 2025)) / 2) : year}
                   onChange={(e) => setYear(Number(e.target.value))}
                   className="flex-1 accent-sol"
                   aria-label="Año"
@@ -428,13 +433,20 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                 <input
                   type="number"
                   value={year}
-                  onChange={(e) => setYear(Number(e.target.value))}
+                  onChange={(e) => setYear(e.target.value === '' ? '' : Number(e.target.value))}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return
+                    // Que el mismo Enter no llegue al atajo de "Seguir" y salte la respuesta sin mostrarla.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    submitYear()
+                  }}
                   className="input w-28 text-center font-display text-lg"
                   aria-label="Año exacto"
                 />
               </div>
-              <button className="btn-primary mt-3 w-full" onClick={submitYear}>
-                Es en {fmtYear(year)}
+              <button className="btn-primary mt-3 w-full" onClick={submitYear} disabled={year === ''}>
+                {year === '' ? 'Escribí un año' : `Es en ${fmtYear(year)}`}
               </button>
             </div>
           )}
@@ -464,7 +476,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
 
       {/* Resultado */}
       {answered && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-3">
+        <div className="pointer-events-none fixed inset-x-0 bottom-11 z-30 flex justify-center px-3 lg:bottom-4">
           <div ref={resultRef} className={`glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 ${answered.ok ? 'animate-pop' : 'animate-shake'}`}>
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -479,7 +491,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                   ) : (
                     <>
                       Respuesta: <b>{q.answer}</b>
-                      {answered.guess && !answered.ok && <> · Elegiste {answered.guess}</>}
+                      {answered.guess && !answered.ok && <> · {q.kind === 'map' ? 'Tocaste' : 'Elegiste'} {answered.guess}</>}
                       {answered.km ? <> · a {fmtKm(answered.km)}</> : null}
                     </>
                   )}
@@ -618,7 +630,7 @@ function Review({ items, index, onMove, onBack }: { items: Result[]; index: numb
     onMove(k)
   }
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-3">
+    <div className="pointer-events-none fixed inset-x-0 bottom-11 z-30 flex justify-center px-3 lg:bottom-4">
       <div ref={cardRef} className="glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 animate-fade-up">
         <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
           <span>

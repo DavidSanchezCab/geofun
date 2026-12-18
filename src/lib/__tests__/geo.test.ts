@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Polygon } from 'geojson'
-import { fitBoundsOf, fmtCoord, landNeighbors } from '../geo'
+import { applyMeta, fitBoundsOf, fmtCoord, landNeighbors, neSovereign, type CountryFeature, type CountryIndex } from '../geo'
 
 const square = (x: number, y: number): Polygon => ({
   type: 'Polygon',
@@ -32,5 +32,25 @@ describe('fitBoundsOf', () => {
 describe('fmtCoord', () => {
   it('usa N/S y E/O', () => {
     expect(fmtCoord([-58.38, -34.6])).toBe('34,6° S · 58,38° O')
+  })
+})
+
+describe('países sin Wikidata', () => {
+  it('Natural Earth alcanza para saber qué es un Estado soberano', () => {
+    expect(neSovereign({ TYPE: 'Sovereign country', ADMIN: 'Argentina', SOVEREIGNT: 'Argentina' })).toBe(true)
+    expect(neSovereign({ TYPE: 'Sovereignty', ADMIN: 'Cuba', SOVEREIGNT: 'Cuba' })).toBe(true)
+    expect(neSovereign({ TYPE: 'Dependency', ADMIN: 'Aruba', SOVEREIGNT: 'Netherlands' })).toBe(false)
+    expect(neSovereign({ TYPE: 'Country', ADMIN: 'Greenland', SOVEREIGNT: 'Denmark' })).toBe(false)
+  })
+  it('lo de Wikidata completa el índice aunque llegue tarde', () => {
+    const f = { type: 'Feature', id: 'ARG', geometry: square(0, 0), properties: { id: 'ARG', qid: 'Q414', name: 'Argentina', alt: ['Argentina'], continents: [], sovereign: false, capitals: [] } } as unknown as CountryFeature
+    const index = { fc: { type: 'FeatureCollection', features: [f] }, quiz: [], continents: [] } as unknown as CountryIndex
+    applyMeta(index, new Map())
+    expect(index.quiz).toEqual([])
+    applyMeta(index, new Map([['Q414', { label: 'Argentina', alias: new Set(['República Argentina']), continents: new Set(['América del Sur']), sovereign: true, capitals: new Map([['Q1486', { name: 'Buenos Aires', names: ['Buenos Aires'], coord: null }]]) }]]))
+    expect(index.quiz).toEqual([f])
+    expect(index.continents).toEqual(['América del Sur'])
+    expect(f.properties.capitals[0].name).toBe('Buenos Aires')
+    expect(f.properties.alt).toContain('República Argentina')
   })
 })

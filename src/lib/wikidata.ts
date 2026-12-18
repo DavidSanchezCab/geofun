@@ -1,14 +1,57 @@
 // Wikidata (SPARQL): capitales, provincias, líneas de tiempo, ríos de ciudades y datos sueltos.
-import { cachedJson, DAY, hashKey } from './cache'
-import { wikidataYear } from './text'
+import { cachedJson, DAY, HOUR, hashKey } from './cache'
+import { fmtUtcOffset, utcOffsetMinutes, wikidataYear } from './text'
 
 const ENDPOINT = 'https://query.wikidata.org/sparql'
 
-type Binding = Record<string, { type: string; value: string; 'xml:lang'?: string }>
+export type Binding = Record<string, { type: string; value: string; 'xml:lang'?: string }>
 export type Row = Record<string, string>
+
+// ---------------------------------------------------------------------------
+// Consultas precargadas: las más pesadas (los países al abrir la app, los hechos famosos, los ríos…) tardan
+// hasta medio minuto la primera vez. Al publicar, scripts/precargar-lineas.mjs las corre y deja el resultado
+// como archivos junto con la app (se renuevan en cada publicación y los lunes). Si una consulta no está o no
+// se puede bajar, se pide en vivo como siempre.
+
+/** Carpeta de las consultas precargadas, dentro de la app publicada. Cada archivo se llama como el hash de su consulta. */
+export const PRELOAD_QUERIES_DIR = 'datos/consultas'
+
+export interface PreloadedQuery {
+  v: 1
+  generado: string
+  filas: Row[]
+}
+
+let preloadIndex: Promise<Set<string>> | null = null
+
+async function preloadedRows(hash: string): Promise<Row[] | null> {
+  if (typeof location === 'undefined') return null // fuera del navegador (pruebas, el propio script de precarga)
+  const url = (name: string) => new URL(`${import.meta.env.BASE_URL}${PRELOAD_QUERIES_DIR}/${name}`, location.href).href
+  preloadIndex ??= cachedJson<{ v: 1; consultas?: string[] }>(url('indice.json'), { ttl: 6 * HOUR })
+    .then((idx) => new Set(idx.consultas ?? []))
+    .catch(() => new Set<string>())
+  if (!(await preloadIndex).has(hash)) return null
+  try {
+    const file = await cachedJson<PreloadedQuery>(url(`${hash}.json`), { ttl: DAY })
+    return Array.isArray(file.filas) ? file.filas : null
+  } catch {
+    return null
+  }
+}
+
+/** Filas de una respuesta de SPARQL: cada variable con su valor como texto. */
+export function bindingsToRows(bindings: Binding[]): Row[] {
+  return bindings.map((b) => {
+    const row: Row = {}
+    for (const [k, v] of Object.entries(b)) row[k] = v.value
+    return row
+  })
+}
 
 /** `swr`: si lo guardado ya venció, se devuelve igual al instante y se renueva por detrás. */
 export async function sparql(query: string, ttl = 7 * DAY, swr = false): Promise<Row[]> {
+  const preloaded = await preloadedRows(hashKey(query))
+  if (preloaded) return preloaded
   const url = `${ENDPOINT}?format=json&query=${encodeURIComponent(query)}`
   const data = await cachedJson<{ results: { bindings: Binding[] } }>(url, {
     ttl,
@@ -16,11 +59,7 @@ export async function sparql(query: string, ttl = 7 * DAY, swr = false): Promise
     key: `sparql:${hashKey(query)}`,
     init: { headers: { Accept: 'application/sparql-results+json' } },
   })
-  return data.results.bindings.map((b) => {
-    const row: Row = {}
-    for (const [k, v] of Object.entries(b)) row[k] = v.value
-    return row
-  })
+  return bindingsToRows(data.results.bindings)
 }
 
 export const qidOf = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1)
@@ -38,6 +77,18 @@ export const isQidLabel = (label?: string) => !label || /^Q\d+$/.test(label) || 
 
 /** Nombre según Wikipedia: el título del artículo sin la aclaración final entre paréntesis («Tratado de París (1783)»). */
 export const titleName = (article: string) => article.replace(/\s*\([^)]*\)\s*$/, '').trim()
+
+/** Nombre para mostrar: el título del artículo de Wikipedia (más vigilado) y, si no hay, la etiqueta de Wikidata.
+ * Hay etiquetas rotas o vandalizadas: tres provincias de Indonesia se llamaban «provincia en Indonesia» y Yellowknife,
+ * «Cuchillo amarillo». Los anexos («Anexo:Municipios de…») no son el nombre de nada. */
+export function displayName(label: string | undefined, article?: string): string | undefined {
+  const title = article && !/^Anexo:/i.test(article) ? titleName(article) : ''
+  if (title) return title
+  return isQidLabel(label) ? undefined : label
+}
+
+/** Título de un artículo a partir de su URL (https://es.wikipedia.org/wiki/R%C3%ADo_Tajo → «Río Tajo»). */
+export const articleFromUrl = (url?: string) => (url ? decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)).replace(/_/g, ' ') : undefined)
 
 // ---------------------------------------------------------------------------
 // Ficha de un país
@@ -84,6 +135,7 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
   const facts: CountryFacts = { capitals: [], languages: [], currencies: [], neighbors: [], namedAfter: [], utcOffsets: [] }
   const label = (r: Row) => r.vLabel ?? r.v
   let popYear = -Infinity
+  const offsets: number[] = []
   for (const r of rows) {
     switch (r.p) {
       case 'capital':
@@ -127,9 +179,11 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
       case 'fundacion':
         facts.inception = r.v
         break
-      case 'huso':
-        if (/^UTC/.test(label(r)) && !facts.utcOffsets.includes(label(r))) facts.utcOffsets.push(label(r))
+      case 'huso': {
+        const minutes = utcOffsetMinutes(label(r))
+        if (minutes !== null && !offsets.includes(minutes)) offsets.push(minutes)
         break
+      }
       case 'historia':
         if (r.x) facts.historyArticle = r.x
         break
@@ -138,7 +192,8 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
         break
     }
   }
-  facts.utcOffsets.sort()
+  // Ordenados por la hora y no como texto: «UTC−05:00» y «UTC−4» quedaban al revés.
+  facts.utcOffsets = offsets.sort((a, b) => a - b).map(fmtUtcOffset)
   return facts
 }
 
@@ -148,9 +203,11 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
 export interface Subdivision {
   qid: string
   name: string
+  label?: string // la etiqueta de Wikidata, si el nombre salió del artículo (sirve para cruzar y como respuesta)
   nameEn?: string
   iso?: string
   capital?: string
+  capitalAlt?: string[] // otros nombres de la capital (la etiqueta de Wikidata)
   capitalCoord?: [number, number] | null
   population?: number
   article?: string
@@ -158,13 +215,13 @@ export interface Subdivision {
 }
 
 export async function subdivisions(countryQid: string): Promise<Subdivision[]> {
-  const q = `SELECT ?sub ?subLabel ?en ?iso ?capLabel ?coord ?pop ?art ?typeLabel WHERE {
+  const q = `SELECT ?sub ?subLabel ?en ?iso ?capLabel ?capArt ?coord ?pop ?art ?typeLabel WHERE {
     wd:${countryQid} p:P150 ?st . ?st ps:P150 ?sub .
     OPTIONAL { ?sub wdt:P31 ?type . ?type rdfs:label ?typeLabel FILTER(LANG(?typeLabel) = "es") }
     FILTER NOT EXISTS { ?st pq:P582 ?end }
     FILTER NOT EXISTS { ?sub wdt:P576 ?diss }
     OPTIONAL { ?sub wdt:P300 ?iso }
-    OPTIONAL { ?sub wdt:P36 ?cap . OPTIONAL { ?cap wdt:P625 ?coord } }
+    OPTIONAL { ?sub wdt:P36 ?cap . OPTIONAL { ?cap wdt:P625 ?coord } OPTIONAL { ?capArt schema:about ?cap ; schema:isPartOf <https://es.wikipedia.org/> } }
     OPTIONAL { ?sub wdt:P1082 ?pop }
     OPTIONAL { ?sub rdfs:label ?en FILTER(LANG(?en) = "en") }
     OPTIONAL { ?art schema:about ?sub ; schema:isPartOf <https://es.wikipedia.org/> }
@@ -182,19 +239,23 @@ export async function subdivisions(countryQid: string): Promise<Subdivision[]> {
       if (r.typeLabel && !prev.types.includes(r.typeLabel)) prev.types.push(r.typeLabel)
       continue
     }
+    const name = displayName(r.subLabel, art) ?? ''
+    const capital = displayName(r.capLabel, articleFromUrl(r.capArt))
     byQid.set(qid, {
       types: r.typeLabel ? [r.typeLabel] : [],
       qid,
-      name: r.subLabel,
+      name,
+      label: !isQidLabel(r.subLabel) && r.subLabel !== name ? r.subLabel : undefined,
       nameEn: r.en,
       iso: r.iso,
-      capital: isQidLabel(r.capLabel) ? undefined : r.capLabel,
+      capital,
+      capitalAlt: capital && !isQidLabel(r.capLabel) && r.capLabel !== capital ? [r.capLabel] : undefined,
       capitalCoord: parsePoint(r.coord),
       population: pop,
       article: art,
     })
   }
-  return Array.from(byQid.values()).filter((s) => !isQidLabel(s.name))
+  return Array.from(byQid.values()).filter((s) => !!s.name)
 }
 
 // ---------------------------------------------------------------------------

@@ -245,9 +245,9 @@ export function buildStyle(): StyleSpecification {
       paint: { 'text-color': '#e0f2fe', 'text-halo-color': '#082f6b', 'text-halo-width': 1.3 },
     }, ['oceano'], true),
     L({
-      id: 'hist-labels', type: 'symbol', source: 'hist',
+      id: 'hist-labels', type: 'symbol', source: 'hist-labels',
       layout: {
-        'text-field': ['coalesce', ['get', 'nameEs'], ['get', 'NAME']], 'text-font': FONT_BOLD,
+        'text-field': ['get', 'name'], 'text-font': FONT_BOLD, 'symbol-sort-key': ['-', ['get', 'area']],
         'text-size': ['interpolate', ['linear'], ['zoom'], 1, 9, 4, 13], 'text-max-width': 7,
       },
       paint: { 'text-color': '#3b2a1a', 'text-halo-color': 'rgba(255,250,235,0.9)', 'text-halo-width': 1.3 },
@@ -423,6 +423,7 @@ export function buildStyle(): StyleSpecification {
       rivers: { type: 'geojson', data: EMPTY },
       'ocean-features': { type: 'geojson', data: EMPTY, attribution: 'Wikidata' },
       daylight: { type: 'geojson', data: EMPTY },
+      'hist-labels': { type: 'geojson', data: EMPTY },
       hist: { type: 'geojson', data: EMPTY, generateId: true, attribution: '<a href="https://github.com/aourednik/historical-basemaps">historical-basemaps</a>' },
       admin1: { type: 'geojson', data: EMPTY, promoteId: 'key', attribution: '<a href="https://www.geoboundaries.org">geoBoundaries</a>' },
       'admin1-labels': { type: 'geojson', data: EMPTY },

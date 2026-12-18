@@ -245,7 +245,7 @@ function ProjectionExplorer() {
 }
 
 function ProjectionInfo({ meta, famLabel, famColor, famQid }: { meta?: ProjectionMeta; famLabel: string; famColor: string; famQid: string }) {
-  const { data: famMeta } = useAsync(() => projectionMeta([famQid]), [famQid])
+  const { data: famMeta } = useAsync(() => projectionMeta([famQid], { parentArticle: true }), [famQid])
   const fam = famMeta?.get(famQid)
   return (
     <div className="grid gap-4 md:grid-cols-[1fr_280px]">
@@ -518,9 +518,9 @@ function ScaleExplorer() {
   }, [land, home, w, h, scale, pxPerCm])
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div className="grid items-start gap-5 lg:grid-cols-[1fr_320px]">
       <div ref={wrap} className="glass relative overflow-hidden rounded-3xl p-2">
-        <canvas ref={canvas} style={{ width: w, height: h }} aria-label="Mapa a la escala elegida" />
+        <canvas ref={canvas} className="block" style={{ width: w, height: h }} aria-label="Mapa a la escala elegida" />
         <div className="absolute bottom-4 left-4 rounded-xl bg-ink-950/80 px-3 py-2 text-xs text-white">
           <div className="h-2 border-x-2 border-b-2 border-white" style={{ width: pxPerCm * 2 }} />
           <p className="mt-1">2 cm de pantalla ≈ {fmtInt(kmPerCm * 2)} km</p>

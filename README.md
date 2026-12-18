@@ -56,6 +56,10 @@ Medido con un proxy que cuenta los bytes reales, en celular: abrir la app la pri
 
 Consultarlas en vivo a Wikidata tarda de 2 a 24 segundos según el país y la hora. Las de los países del G20 (la lista también sale de Wikidata) se arman al publicar con `npm run precargar` y viajan con la app como archivos de unos 3 KB comprimidos: abren al instante y se bajan apenas se abre el país. La publicación corre también los lunes para que se renueven. Las demás se consultan en vivo y quedan guardadas 30 días; vencidas, se muestran igual mientras se renuevan por detrás.
 
+### Consultas pesadas
+
+Con Wikidata lento, la primera visita esperaba casi medio minuto: 26 s para los países (sin ellos no aparece el mundo ni arrancan los juegos), 32 s para los hechos de «¿Cuándo pasó?» y más para los ríos. `npm run precargar` corre esas consultas con el mismo código de la app y las deja en `datos/consultas/`, con el hash de cada consulta como nombre (unos 170 KB comprimidos en total). `sparql()` busca ahí antes de ir a Wikidata. Si igual hay que ir en vivo y los países tardan más de 10 s, el mapa arranca con lo que trae Natural Earth y se completa cuando llega la respuesta.
+
 ## Estructura
 
 ```

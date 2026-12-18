@@ -30,6 +30,15 @@ describe('matchAnswer', () => {
   it('acepta la palabra final de un nombre largo', () => {
     expect(matchAnswer('Tucumán', ['San Miguel de Tucumán']).ok).toBe(true)
   })
+  it('otro nombre del juego no cuenta como error de tipeo', () => {
+    expect(matchAnswer('Austria', ['Australia']).ok).toBe(true) // sin rivales, está a dos letras
+    expect(matchAnswer('Austria', ['Australia'], ['Austria', 'Australia']).ok).toBe(false)
+    expect(matchAnswer('Australai', ['Australia'], ['Austria', 'Australia']).ok).toBe(true)
+  })
+  it('basura y la Ñ sola no responden nada', () => {
+    expect(matchAnswer('ñññ', ['España']).ok).toBe(false)
+    expect(matchAnswer('%%%', ['Perú']).ok).toBe(false)
+  })
 })
 
 describe('fechas', () => {
@@ -58,5 +67,21 @@ describe('firstSentences', () => {
   })
   it('deja el texto corto como está', () => {
     expect(firstSentences('Corto.', 100)).toBe('Corto.')
+  })
+})
+
+describe('husos horarios', () => {
+  it('lee las etiquetas de Wikidata escritas de distintas formas', async () => {
+    const { utcOffsetMinutes, fmtUtcOffset } = await import('../text')
+    expect(utcOffsetMinutes('UTC−05:00')).toBe(-300)
+    expect(utcOffsetMinutes('UTC-4')).toBe(-240)
+    expect(utcOffsetMinutes('UTC–05:00')).toBe(-300) // con raya, como viene el de Acre (Brasil)
+    expect(utcOffsetMinutes('UTC+05:30')).toBe(330)
+    expect(utcOffsetMinutes('UTC±00:00')).toBe(0)
+    expect(utcOffsetMinutes('UTC')).toBe(0)
+    expect(utcOffsetMinutes('hora de Moscú')).toBeNull()
+    expect(fmtUtcOffset(-300)).toBe('UTC−5')
+    expect(fmtUtcOffset(330)).toBe('UTC+5:30')
+    expect(fmtUtcOffset(0)).toBe('UTC')
   })
 })

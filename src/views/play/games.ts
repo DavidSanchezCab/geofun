@@ -8,7 +8,7 @@ import { cityRivers, famousEvents } from '../../lib/wikidata'
 import { conceptQids, examplesOf } from '../../lib/landforms'
 import { CONCEPTS, CONCEPT_BY_ID, PLAYABLE_GROUPS } from '../../data/landforms'
 import { cachedJson, DAY } from '../../lib/cache'
-import { fmtYear, pick, sample, shuffle } from '../../lib/text'
+import { fmtYear, normalize, pick, sample, shuffle } from '../../lib/text'
 import { clearFeatureFlags, fitBounds, flyTo, focusCountry, pulseAt, setData, setFeatureFlag, setPins, setQuizLine } from '../../map/core'
 import type { Lens } from '../../store'
 
@@ -20,6 +20,7 @@ export interface Question {
   image?: string
   options?: string[] // para responder eligiendo
   accepted?: string[] // para responder escribiendo
+  rivals?: string[] // los otros nombres posibles: escribir uno de ellos no se toma como error de tipeo
   answer: string
   year?: number
   yearRange?: [number, number]
@@ -66,7 +67,12 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return out
 }
 
-const optionsFrom = (correct: string, pool: string[], n = 4) => shuffle([correct, ...sample(pool.filter((x) => x !== correct), n - 1)])
+/** La respuesta y n-1 distractores distintos entre sí (dos países pueden tener una capital con el mismo nombre). */
+const optionsFrom = (correct: string, pool: string[], n = 4) =>
+  shuffle([correct, ...sample(Array.from(new Set(pool)).filter((x) => normalize(x) !== normalize(correct)), n - 1)])
+
+/** Letras de un nombre, sin contar espacios ni guiones («Costa Rica» tiene 9). */
+const letters = (name: string) => name.replace(/[\s\-'’.]/g, '').length
 
 function countryPool(all: CountryFeature[], filter: string) {
   return filter === 'todos' ? all : all.filter((f) => f.properties.continents.includes(filter))
@@ -123,7 +129,7 @@ export const GAMES: GameDef[] = [
           hints: [
             p.continents.length ? `Está en ${p.continents.join(' y ')}.` : '',
             neighbors.length ? `Limita con ${neighbors.slice(0, 3).join(', ')}.` : 'No limita por tierra con ningún país.',
-            `Empieza con «${p.name[0]}» y tiene ${p.name.length} letras.`,
+            `Empieza con «${p.name[0]}» y tiene ${letters(p.name)} letras.`,
           ].filter(Boolean),
           evaluate: (hit, lngLat) => {
             const id = hit?.properties?.id as string | undefined
@@ -174,6 +180,7 @@ export const GAMES: GameDef[] = [
             prompt: `¿De qué país es capital ${cap.name}?`,
             options: optionsFrom(p.name, countryNames),
             accepted: p.alt,
+            rivals: countryNames,
             answer: p.name,
             wiki: cap.name,
             onReveal: goTo,
@@ -187,9 +194,10 @@ export const GAMES: GameDef[] = [
           image: hasFlag(p.iso2) ? flagUrl(p.iso2, 160) : undefined,
           options: optionsFrom(cap.name, capitalNames),
           accepted: p.capitals.flatMap((c) => c.names),
+          rivals: capitalNames,
           answer: p.capitals.map((c) => c.name).join(' / '),
           wiki: cap.name,
-          hints: [`Empieza con «${cap.name[0]}».`, `Tiene ${cap.name.length} letras.`],
+          hints: [`Empieza con «${cap.name[0]}».`, `Tiene ${letters(cap.name)} letras.`],
           onReveal: goTo,
         }
       })
@@ -217,6 +225,7 @@ export const GAMES: GameDef[] = [
         image: flagUrl(f.properties.iso2, 320),
         options: optionsFrom(f.properties.name, names),
         accepted: f.properties.alt,
+        rivals: names,
         answer: f.properties.name,
         wiki: `Bandera de ${f.properties.name}`,
         hints: [`Está en ${f.properties.continents.join(' y ') || 'el mundo'}.`, `Empieza con «${f.properties.name[0]}».`],
@@ -262,7 +271,8 @@ export const GAMES: GameDef[] = [
             kind: 'text' as const,
             prompt: `¿Cuál es la capital de ${prov.name}?`,
             options: optionsFrom(prov.capital, capNames),
-            accepted: [prov.capital],
+            accepted: [prov.capital, ...(prov.capitalAlt ?? [])],
+            rivals: capNames,
             answer: prov.capital,
             wiki: prov.capital,
             onShow: () => setFeatureFlag('admin1', prov.key, 'quiz', 'ok'),
@@ -315,6 +325,7 @@ export const GAMES: GameDef[] = [
         detail: c.country,
         options: optionsFrom(c.river, rivers.filter((r) => !c.allRivers.includes(r))),
         accepted: c.allRivers,
+        rivals: rivers,
         answer: c.river,
         wiki: c.riverArticle ?? c.river,
         onShow: () => void flyTo(c.coord, 4, { sound: false }),

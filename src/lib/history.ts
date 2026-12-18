@@ -1,6 +1,6 @@
 // Fronteras históricas (github.com/aourednik/historical-basemaps, vía jsDelivr) con nombres en español.
 // Qué años existen se le pregunta al repositorio; el contexto de cada época sale de Wikidata.
-import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson'
+import type { FeatureCollection, MultiPolygon, Point, Polygon } from 'geojson'
 import { cachedJson, DAY } from './cache'
 import { enToEsTitles } from './wiki'
 import { famousEvents, type HistEvent } from './wikidata'
@@ -90,4 +90,46 @@ export function loadHistYear(file: string): Promise<FeatureCollection<Polygon | 
     p.catch(() => cache.delete(file))
   }
   return p
+}
+
+/** Superficie y centro de un anillo en el plano lon/lat: alcanza para elegir dónde poner un nombre, y no depende
+ * del sentido en que viene dibujado el anillo. */
+export function ringCenter(ring: number[][]): { area: number; coord: [number, number] } {
+  let a = 0
+  let cx = 0
+  let cy = 0
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x0, y0] = ring[j]
+    const [x1, y1] = ring[i]
+    const cross = x0 * y1 - x1 * y0
+    a += cross
+    cx += (x0 + x1) * cross
+    cy += (y0 + y1) * cross
+  }
+  if (Math.abs(a) < 1e-12) {
+    const n = ring.length || 1
+    return { area: 0, coord: [ring.reduce((s, p) => s + p[0], 0) / n, ring.reduce((s, p) => s + p[1], 0) / n] }
+  }
+  return { area: Math.abs(a / 2), coord: [cx / (3 * a), cy / (3 * a)] }
+}
+
+/** Un solo nombre por estado, en su pedazo más grande. Etiquetando cada polígono, Filipinas salía tres veces y
+ * cada isla de un reino repetía el nombre. */
+export function histLabelPoints(fc: FeatureCollection<Polygon | MultiPolygon, HistProps>): FeatureCollection<Point, { name: string; area: number }> {
+  const best = new Map<string, { area: number; coord: [number, number] }>()
+  for (const f of fc.features) {
+    const name = f.properties.nameEs ?? f.properties.NAME
+    if (!name) continue
+    const outers = f.geometry.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry.coordinates.map((poly) => poly[0])
+    for (const ring of outers) {
+      if (!ring?.length) continue
+      const c = ringCenter(ring)
+      const prev = best.get(name)
+      if (!prev || c.area > prev.area) best.set(name, c)
+    }
+  }
+  return {
+    type: 'FeatureCollection',
+    features: Array.from(best, ([name, { area, coord }]) => ({ type: 'Feature', properties: { name, area }, geometry: { type: 'Point', coordinates: coord } })),
+  }
 }

@@ -73,7 +73,18 @@ export function createMap(container: HTMLElement): MLMap {
   m.on('touchstart', stopOnInteraction)
   m.on('wheel', stopOnInteraction)
   m.on('mousemove', onMouseMove)
-  m.on('mouseout', () => setHover(null))
+  m.on('mouseout', () => {
+    lastMouse = null
+    setHover(null)
+  })
+  // Cuando el mapa se mueve solo (vuela a un país, gira), lo que está bajo el puntero cambia: el nombre
+  // de antes quedaba flotando sobre otro país. Se borra al empezar y se vuelve a mirar al terminar.
+  m.on('movestart', (e) => {
+    if (!e.originalEvent) setHover(null)
+  })
+  m.on('moveend', (e) => {
+    if (!e.originalEvent && lastMouse) onMouseMove({ point: lastMouse } as MapMouseEvent)
+  })
   m.on('click', (e) => clickHandler?.(e))
   return m
 }
@@ -462,8 +473,11 @@ function setHover(next: { source: string; id: string | number } | null) {
   if (!next) hoverListener?.(null)
 }
 
+let lastMouse: { x: number; y: number } | null = null
+
 function onMouseMove(e: MapMouseEvent) {
   if (!map) return
+  lastMouse = e.point
   // En Historia importa el estado de esa época, no el país actual.
   const layers = state.lens === 'historia' && hoverLayers === HOVER_LAYERS ? ['hist-fill'] : hoverLayers
   const feats = queryAt(e.point, layers)

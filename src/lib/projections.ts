@@ -10,8 +10,12 @@ export interface ProjectionMeta {
   wiki?: { lang: 'es' | 'en'; title: string }
 }
 
-export async function projectionMeta(qids: string[]): Promise<Map<string, ProjectionMeta>> {
-  const q = `SELECT ?p ?label ?labelEn ?invLabel ?date ?es ?en WHERE {
+/** `parentArticle`: para las familias (conforme, equivalente…), que a veces no tienen artículo en español. */
+export async function projectionMeta(qids: string[], { parentArticle = false } = {}): Promise<Map<string, ProjectionMeta>> {
+  const parentPattern = parentArticle
+    ? 'OPTIONAL { ?p wdt:P279 ?par . ?par wikibase:sitelinks ?parSl . ?parArt schema:about ?par ; schema:isPartOf <https://es.wikipedia.org/> ; schema:name ?parEs }'
+    : ''
+  const q = `SELECT ?p ?label ?labelEn ?invLabel ?date ?es ?en ?parEs ?parSl WHERE {
     VALUES ?p { ${qids.map((x) => `wd:${x}`).join(' ')} }
     OPTIONAL { ?p rdfs:label ?label FILTER(LANG(?label) = "es") }
     OPTIONAL { ?p rdfs:label ?labelEn FILTER(LANG(?labelEn) = "en") }
@@ -19,10 +23,21 @@ export async function projectionMeta(qids: string[]): Promise<Map<string, Projec
     OPTIONAL { ?p wdt:P575 ?date }
     OPTIONAL { ?esArt schema:about ?p ; schema:isPartOf <https://es.wikipedia.org/> ; schema:name ?es }
     OPTIONAL { ?enArt schema:about ?p ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?en }
+    ${parentPattern}
     SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en". ?inv rdfs:label ?invLabel . }
   }`
   const rows = await sparql(q, 30 * DAY)
   const out = new Map<string, ProjectionMeta>()
+  // Sin artículo en español («proyección conforme», «proyección equivalente»), mejor el de la clase de la que es un
+  // tipo, en español, que el artículo en inglés. Si hay varias, la más específica: la que tiene menos Wikipedias.
+  const parent = new Map<string, { title: string; sl: number }>()
+  for (const r of rows) {
+    if (!r.parEs) continue
+    const qid = qidOf(r.p)
+    const sl = Number(r.parSl)
+    const prev = parent.get(qid)
+    if (!prev || sl < prev.sl) parent.set(qid, { title: r.parEs, sl })
+  }
   for (const r of rows) {
     const qid = qidOf(r.p)
     const m = out.get(qid) ?? { qid, label: r.label ?? r.labelEn ?? qid, inventors: [] }
@@ -33,6 +48,10 @@ export async function projectionMeta(qids: string[]): Promise<Map<string, Projec
     if (r.es) m.wiki = { lang: 'es', title: r.es }
     out.set(qid, m)
   }
-  for (const m of out.values()) m.label = m.label[0].toUpperCase() + m.label.slice(1)
+  for (const m of out.values()) {
+    m.label = m.label[0].toUpperCase() + m.label.slice(1)
+    const par = parent.get(m.qid)
+    if (m.wiki?.lang !== 'es' && par) m.wiki = { lang: 'es', title: par.title }
+  }
   return out
 }

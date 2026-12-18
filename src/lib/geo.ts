@@ -4,7 +4,7 @@
 import { geoArea, geoBounds, geoContains, geoDistance } from 'd3-geo'
 import type { Feature, FeatureCollection, Geometry, MultiPolygon, Polygon } from 'geojson'
 import { cachedJson, DAY } from './cache'
-import { parsePoint, qidOf, sparql } from './wikidata'
+import { displayName, parsePoint, qidOf, sparql } from './wikidata'
 
 export const NE = 'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson'
 
@@ -49,7 +49,7 @@ export interface CountryIndex {
 
 type Raw = FeatureCollection<Polygon | MultiPolygon, Record<string, string | number | null>>
 
-interface Meta {
+export interface Meta {
   label?: string
   alias: Set<string>
   continents: Set<string>
@@ -58,7 +58,7 @@ interface Meta {
 }
 
 async function countryMeta(qids: string[]): Promise<Map<string, Meta>> {
-  const q = `SELECT ?c ?label ?alias ?contLabel ?sov ?cap ?capEs ?capEn ?capCoord WHERE {
+  const q = `SELECT ?c ?label ?alias ?contLabel ?sov ?cap ?capEs ?capEn ?capArt ?capCoord WHERE {
     VALUES ?c { ${qids.map((x) => `wd:${x}`).join(' ')} }
     OPTIONAL { ?c rdfs:label ?label FILTER(LANG(?label) = "es") }
     OPTIONAL { ?c skos:altLabel ?alias FILTER(LANG(?alias) = "es") }
@@ -69,6 +69,7 @@ async function countryMeta(qids: string[]): Promise<Map<string, Meta>> {
       OPTIONAL { ?cap rdfs:label ?capEs FILTER(LANG(?capEs) = "es") }
       OPTIONAL { ?cap rdfs:label ?capEn FILTER(LANG(?capEn) = "en") }
       OPTIONAL { ?cap wdt:P625 ?capCoord }
+      OPTIONAL { ?capArtUrl schema:about ?cap ; schema:isPartOf <https://es.wikipedia.org/> ; schema:name ?capArt }
     }
   }`
   const rows = await sparql(q, 30 * DAY)
@@ -84,7 +85,8 @@ async function countryMeta(qids: string[]): Promise<Map<string, Meta>> {
     if (r.cap) {
       const key = qidOf(r.cap)
       const prev = m.capitals.get(key)
-      const names = [r.capEs, r.capEn].filter((x): x is string => !!x)
+      // Primero el título del artículo de Wikipedia, que está más vigilado que la etiqueta (ver displayName).
+      const names = [displayName(undefined, r.capArt), r.capEs, r.capEn].filter((x): x is string => !!x)
       if (!prev && names.length) m.capitals.set(key, { name: names[0], names: Array.from(new Set(names)), coord: parsePoint(r.capCoord) })
       else if (prev && !prev.coord) prev.coord = parsePoint(r.capCoord)
     }
@@ -130,11 +132,46 @@ export function landNeighbors(features: { id: string; geometry: Polygon | MultiP
 
 let indexPromise: Promise<CountryIndex> | null = null
 
+const META_TIMEOUT_MS = 10_000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms)
+    p.then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
+/** Si Wikidata no contesta: Estado soberano según Natural Earth (un país que es su propio soberano). */
+export function neSovereign(p: Record<string, string | number | null>): boolean {
+  return ['Sovereign country', 'Country', 'Sovereignty', 'Disputed'].includes(String(p.TYPE)) && p.ADMIN === p.SOVEREIGNT
+}
+
+const loadRaw = () => cachedJson<Raw>(`${NE}/ne_50m_admin_0_countries.geojson`, { ttl: 60 * DAY })
+const qidsOf = (raw: Raw) => raw.features.map((f) => String(f.properties.WIKIDATAID ?? '')).filter(Boolean)
+
+/** Para el script de precarga: la misma consulta de países que hace la app, pero falla si Wikidata no responde
+ * (la app, en cambio, sigue con Natural Earth). */
+export async function fetchCountryMeta(): Promise<number> {
+  return (await countryMeta(qidsOf(await loadRaw()))).size
+}
+
 export function loadCountries(): Promise<CountryIndex> {
   indexPromise ??= (async () => {
-    const raw = await cachedJson<Raw>(`${NE}/ne_50m_admin_0_countries.geojson`, { ttl: 60 * DAY })
-    const qids = raw.features.map((f) => String(f.properties.WIKIDATAID ?? '')).filter(Boolean)
-    const meta = await countryMeta(qids).catch(() => new Map<string, Meta>())
+    const raw = await loadRaw()
+    const qids = qidsOf(raw)
+    // La primera vez, con Wikidata lento, esta consulta tardaba casi medio minuto y el mundo no aparecía.
+    // Si no llega a tiempo se arranca con lo que trae Natural Earth y, cuando llega, se completa el índice.
+    const metaPromise = countryMeta(qids)
+    const meta = await withTimeout(metaPromise, META_TIMEOUT_MS).catch(() => null)
     const byId = new Map<string, CountryFeature>()
     const byQid = new Map<string, CountryFeature>()
     const bounds = new Map<string, [number, number, number, number]>()
@@ -143,23 +180,22 @@ export function loadCountries(): Promise<CountryIndex> {
       const p = f.properties
       const id = String(p.ADM0_A3)
       const qid = String(p.WIKIDATAID ?? '')
-      const m = meta.get(qid)
       const name = String(p.NAME_ES ?? p.NAME)
       const props: CountryProps = {
         id,
         iso2: String(p.ISO_A2_EH ?? p.ISO_A2 ?? '').toLowerCase(),
         iso3: String(p.ISO_A3_EH ?? p.ISO_A3 ?? id),
         name,
-        alt: Array.from(new Set([name, m?.label ?? '', ...(m?.alias ?? []), String(p.NAME_EN ?? ''), String(p.NAME ?? '')].filter(Boolean))),
+        alt: Array.from(new Set([name, String(p.NAME_EN ?? ''), String(p.NAME ?? '')].filter(Boolean))),
         qid,
-        continents: m?.continents.size ? Array.from(m.continents) : [],
+        continents: [],
         pop: Number(p.POP_EST ?? 0),
         color: Number(p.MAPCOLOR7 ?? 1),
         labelX: Number(p.LABEL_X),
         labelY: Number(p.LABEL_Y),
-        sovereign: m?.sovereign ?? false,
+        sovereign: neSovereign(p),
         sovereignOf: String(p.SOVEREIGNT ?? ''),
-        capitals: m ? Array.from(m.capitals.values()) : [],
+        capitals: [],
         tiny: geoArea(f) < 2e-5,
       }
       const feature: CountryFeature = { type: 'Feature', id, properties: props, geometry: f.geometry }
@@ -178,22 +214,41 @@ export function loadCountries(): Promise<CountryIndex> {
         geometry: { type: 'Point', coordinates: [f.properties.labelX, f.properties.labelY] },
       })),
     }
-    const continents = Array.from(new Set(features.flatMap((f) => (f.properties.sovereign ? f.properties.continents : [])))).sort((a, b) =>
-      a.localeCompare(b, 'es'),
-    )
-    return {
+    const index: CountryIndex = {
       fc: { type: 'FeatureCollection', features },
       byId,
       byQid,
       bounds,
       labels,
-      quiz: features.filter((f) => f.properties.sovereign),
+      quiz: [],
       neighbors: landNeighbors(features.map((f) => ({ id: f.properties.id, geometry: f.geometry }))),
-      continents,
+      continents: [],
     }
+    if (meta) applyMeta(index, meta)
+    else {
+      applyMeta(index, new Map())
+      metaPromise.then((m) => applyMeta(index, m)).catch(() => {})
+    }
+    return index
   })()
   indexPromise.catch(() => (indexPromise = null))
   return indexPromise
+}
+
+/** Completa el índice con lo de Wikidata: nombres alternativos, continentes, soberanía y capitales.
+ * Sin datos de un país, queda lo de Natural Earth. Modifica el índice en el lugar (también si llega tarde). */
+export function applyMeta(index: CountryIndex, meta: Map<string, Meta>) {
+  for (const f of index.fc.features) {
+    const p = f.properties
+    const m = meta.get(p.qid)
+    if (!m) continue
+    p.alt = Array.from(new Set([...p.alt, m.label ?? '', ...m.alias].filter(Boolean)))
+    p.continents = Array.from(m.continents)
+    p.sovereign = m.sovereign
+    p.capitals = Array.from(m.capitals.values())
+  }
+  index.quiz = index.fc.features.filter((f) => f.properties.sovereign)
+  index.continents = Array.from(new Set(index.quiz.flatMap((f) => f.properties.continents))).sort((a, b) => a.localeCompare(b, 'es'))
 }
 
 export function countryAt(index: CountryIndex, lng: number, lat: number): CountryFeature | null {

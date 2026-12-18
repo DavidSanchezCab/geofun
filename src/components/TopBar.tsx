@@ -79,7 +79,8 @@ function GlobalSearch() {
     const t = setTimeout(async () => {
       const idx = await loadCountries().catch(() => null)
       const n = normalize(text)
-      const countries: Result[] = (idx?.fc.features ?? [])
+      // «%%%», «????» o un emoji quedan vacíos al normalizar, y un texto vacío coincide con cualquier país.
+      const countries: Result[] = (n ? (idx?.fc.features ?? []) : [])
         .filter((f) => f.properties.alt.some((a) => normalize(a).startsWith(n)) || normalize(f.properties.name).includes(n))
         .slice(0, 4)
         .map((f) => ({ kind: 'country', f }))
@@ -242,24 +243,39 @@ function SettingsButton() {
   const setSettings = useStore((s) => s.setSettings)
   const showToast = useStore((s) => s.showToast)
   const [usage, setUsage] = useState<number | null>(null)
+  const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (open) void storageUsage().then((u) => setUsage(u?.usedMB ?? null))
   }, [open])
+  // Se cierra al tocar afuera o con Escape, como el buscador.
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', onDoc)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDoc)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <button
         onClick={() => {
           play('click')
           setOpen((o) => !o)
         }}
         className="glass grid size-10 place-items-center rounded-2xl text-lg hover:bg-white/10"
-        aria-label="Ajustes"
+        aria-label="Ajustes: tema, sonidos y datos guardados"
+        title="Ajustes"
         aria-expanded={open}
       >
-        {settings.sfx ? '🔊' : '🔇'}
+        {/* Antes mostraba 🔊 y nadie adivinaba que adentro también estaba el tema. */}
+        <span aria-hidden>⚙️</span>
       </button>
       {open && (
-        <div className="glass absolute right-0 mt-2 w-80 rounded-2xl p-3 animate-fade-up">
+        <div className="glass absolute right-0 mt-2 w-[min(20rem,calc(100vw-1rem))] rounded-2xl p-3 animate-fade-up">
           <p className="mb-1 px-2 font-display text-lg">Ajustes</p>
           <ThemePicker value={settings.theme} onChange={(theme) => setSettings({ theme })} />
           <Toggle on={settings.sfx} onChange={(v) => setSettings({ sfx: v })} label="Sonidos" hint="Clics, aciertos, errores y vuelos de cámara." />

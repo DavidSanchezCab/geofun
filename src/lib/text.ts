@@ -32,10 +32,15 @@ export function levenshtein(a: string, b: string): number {
 
 export type MatchResult = { ok: boolean; exact: boolean; matched?: string }
 
-/** Compara lo que escribió el jugador contra las respuestas válidas, perdonando errores chicos. */
-export function matchAnswer(input: string, accepted: string[]): MatchResult {
+/** Compara lo que escribió el jugador contra las respuestas válidas, perdonando errores chicos.
+ * `rivals`: otros nombres del juego. Si escribió exactamente uno de ellos no es un error de tipeo
+ * («Austria» está a dos letras de «Australia», pero es otro país). */
+export function matchAnswer(input: string, accepted: string[], rivals: string[] = []): MatchResult {
   const guess = normalize(input)
   if (!guess) return { ok: false, exact: false }
+  const exactHit = accepted.find((name) => normalize(name) === guess)
+  if (exactHit) return { ok: true, exact: true, matched: exactHit }
+  if (rivals.some((r) => normalize(r) === guess)) return { ok: false, exact: false }
   let best: { d: number; name: string } | null = null
   for (const name of accepted) {
     const target = normalize(name)
@@ -140,6 +145,25 @@ export function firstSentences(text: string, max = 260): string {
   const cut = clean.slice(0, max)
   const dot = cut.lastIndexOf('. ')
   return dot > 80 ? cut.slice(0, dot + 1) : `${cut.replace(/\s+\S*$/, '')}…`
+}
+
+/** Minutos de diferencia con UTC de una etiqueta de Wikidata («UTC−05:00», «UTC-4», «UTC+5:30», «UTC±00:00»). */
+export function utcOffsetMinutes(label: string): number | null {
+  // El signo menos viene escrito de varias formas: guion, signo menos y hasta raya («UTC–05:00», en Brasil).
+  const m = /^UTC\s*(?:([+\-−–—±])\s*(\d{1,2})(?::?(\d{2}))?)?$/.exec(label.trim())
+  if (!m) return null
+  if (!m[1]) return 0
+  const minutes = Number(m[2]) * 60 + Number(m[3] ?? 0)
+  return '-−–—'.includes(m[1]) ? -minutes : minutes
+}
+
+/** «UTC−5», «UTC+5:30», «UTC»: siempre igual, venga como venga escrita. */
+export function fmtUtcOffset(minutes: number): string {
+  if (minutes === 0) return 'UTC'
+  const abs = Math.abs(minutes)
+  const h = Math.floor(abs / 60)
+  const mm = abs % 60
+  return `UTC${minutes < 0 ? '−' : '+'}${h}${mm ? `:${String(mm).padStart(2, '0')}` : ''}`
 }
 
 export function capitalize(text: string): string {

@@ -3,8 +3,6 @@ import { navigate, useStore } from '../store'
 import { loadCountries } from '../lib/geo'
 import { play } from '../lib/sound'
 
-const SEEN_KEY = 'geofun-bienvenida'
-
 const TIPS: { icon: string; text: string; action?: () => void }[] = [
   { icon: '🧭', text: 'Tocá un país: ficha, provincias con sus capitales y línea de tiempo.' },
   { icon: '⛰️', text: 'Cambiá de lente a la izquierda: físico, océano, satélite, noche o historia.' },
@@ -16,8 +14,9 @@ const TIPS: { icon: string; text: string; action?: () => void }[] = [
 export function Welcome() {
   const view = useStore((s) => s.view)
   const mapReady = useStore((s) => s.mapReady)
+  const open = useStore((s) => s.welcome)
+  const closeWelcome = useStore((s) => s.closeWelcome)
   const [dataReady, setDataReady] = useState(false)
-  const [open, setOpen] = useState(() => !localStorage.getItem(SEEN_KEY))
 
   useEffect(() => {
     let alive = true
@@ -31,8 +30,7 @@ export function Welcome() {
 
   const close = (then?: () => void) => {
     play('streak')
-    localStorage.setItem(SEEN_KEY, '1')
-    setOpen(false)
+    closeWelcome()
     then?.()
   }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../../store'
 import { BottomDock, useAsync } from '../../components/ui'
-import { eventsAround, fmtHistYear, histYears, loadHistYear } from '../../lib/history'
+import { eventsAround, fmtHistYear, histLabelPoints, histYears, loadHistYear } from '../../lib/history'
 import { EVENT_TYPES } from '../../lib/wikidata'
 import { flyTo, pulseAt, setData } from '../../map/core'
 import { play } from '../../lib/sound'
@@ -29,8 +29,16 @@ export function HistoryBar() {
     let alive = true
     setLoadingMap(true)
     loadHistYear(current.file)
-      .then((fc) => alive && setData('hist', fc))
-      .catch(() => alive && setData('hist', null))
+      .then((fc) => {
+        if (!alive) return
+        setData('hist', fc)
+        setData('hist-labels', histLabelPoints(fc))
+      })
+      .catch(() => {
+        if (!alive) return
+        setData('hist', null)
+        setData('hist-labels', null)
+      })
       .finally(() => alive && setLoadingMap(false))
     return () => {
       alive = false
@@ -38,7 +46,13 @@ export function HistoryBar() {
   }, [current])
 
   // Al salir del lente se borra la capa histórica.
-  useEffect(() => () => setData('hist', null), [])
+  useEffect(
+    () => () => {
+      setData('hist', null)
+      setData('hist-labels', null)
+    },
+    [],
+  )
 
   // Reproducir: avanza solo por los años disponibles.
   useEffect(() => {
