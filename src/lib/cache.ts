@@ -115,3 +115,21 @@ export function hashKey(text: string): string {
   }
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)
 }
+
+/** Rechaza si la promesa no termina a tiempo. La promesa original sigue y, si es un pedido, queda guardada para
+ * la próxima vez: sirve para no hacer esperar a nadie por una consulta lenta. */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms)
+    p.then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}

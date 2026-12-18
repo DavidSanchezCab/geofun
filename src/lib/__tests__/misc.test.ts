@@ -3,7 +3,7 @@ import { fmtHistYear, histLabelPoints, parseHistFile } from '../history'
 import { daylightPolygon, subsolarPoint } from '../sun'
 import { lastDateFromDomains } from '../ocean'
 import { zoomFor } from '../landforms'
-import { hashKey } from '../cache'
+import { hashKey, withTimeout } from '../cache'
 
 describe('mapas históricos', () => {
   it('lee los nombres de archivo del repositorio', () => {
@@ -86,5 +86,14 @@ describe('nombres en el mapa histórico', () => {
     expect(pts.features.map((f) => f.properties.name)).toEqual(['Filipinas', 'Ming Chinese Empire'])
     expect(pts.features[0].geometry.coordinates).toEqual([12, 12])
     expect(pts.features[1].geometry.coordinates).toEqual([51, 1])
+  })
+})
+
+describe('withTimeout', () => {
+  it('no espera de más a una consulta lenta, y deja pasar a las rápidas', async () => {
+    const slow = new Promise((r) => setTimeout(() => r('tarde'), 200))
+    await expect(withTimeout(slow, 20)).rejects.toThrow('timeout')
+    await expect(withTimeout(Promise.resolve('ya'), 20)).resolves.toBe('ya')
+    await expect(withTimeout(Promise.reject(new Error('falló')), 20)).rejects.toThrow('falló')
   })
 })

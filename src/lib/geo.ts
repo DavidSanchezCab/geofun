@@ -3,7 +3,7 @@
 // Nada de esto está escrito a mano: si el mundo cambia, la app se entera sola.
 import { geoArea, geoBounds, geoContains, geoDistance } from 'd3-geo'
 import type { Feature, FeatureCollection, Geometry, MultiPolygon, Polygon } from 'geojson'
-import { cachedJson, DAY } from './cache'
+import { cachedJson, DAY, withTimeout } from './cache'
 import { displayName, parsePoint, qidOf, sparql } from './wikidata'
 
 export const NE = 'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson'
@@ -133,22 +133,6 @@ export function landNeighbors(features: { id: string; geometry: Polygon | MultiP
 let indexPromise: Promise<CountryIndex> | null = null
 
 const META_TIMEOUT_MS = 10_000
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout')), ms)
-    p.then(
-      (v) => {
-        clearTimeout(t)
-        resolve(v)
-      },
-      (e) => {
-        clearTimeout(t)
-        reject(e)
-      },
-    )
-  })
-}
 
 /** Si Wikidata no contesta: Estado soberano según Natural Earth (un país que es su propio soberano). */
 export function neSovereign(p: Record<string, string | number | null>): boolean {

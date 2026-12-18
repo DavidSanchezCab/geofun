@@ -7,7 +7,7 @@ import { loadAdmin1 } from '../../lib/admin1'
 import { cityRivers, famousEvents } from '../../lib/wikidata'
 import { conceptQids, examplesOf } from '../../lib/landforms'
 import { CONCEPTS, CONCEPT_BY_ID, PLAYABLE_GROUPS } from '../../data/landforms'
-import { cachedJson, DAY } from '../../lib/cache'
+import { cachedJson, DAY, withTimeout } from '../../lib/cache'
 import { fmtYear, normalize, pick, sample, shuffle } from '../../lib/text'
 import { clearFeatureFlags, fitBounds, flyTo, focusCountry, pulseAt, setData, setFeatureFlag, setPins, setQuizLine } from '../../map/core'
 import type { Lens } from '../../store'
@@ -350,7 +350,9 @@ export const GAMES: GameDef[] = [
       const qids = await conceptQids()
       const playable = CONCEPTS.filter((c) => PLAYABLE_GROUPS.includes(c.group) && qids.has(c.id))
       const chosen = shuffle(playable).slice(0, count + 4)
-      const found = await mapLimit(chosen, 4, async (c) => ({ c, ex: await examplesOf(qids.get(c.id)!, { limit: 8 }).catch(() => []) }))
+      // Algún tipo de lugar puede tardar un minuto en Wikidata: se juega con los que llegan a tiempo y ese queda
+      // guardado para la próxima.
+      const found = await mapLimit(chosen, 4, async (c) => ({ c, ex: await withTimeout(examplesOf(qids.get(c.id)!, { limit: 8 }), 8000).catch(() => []) }))
       const name = (id: string) => (CONCEPT_BY_ID.get(id)?.wiki ?? id).replace(/\s*\(.*\)/, '')
       const out: Question[] = []
       for (const { c: concept, ex } of found) {
