@@ -1,6 +1,7 @@
 # Publica geofun en GitHub Pages cada vez que se sube algo a main, y los lunes para renovar las líneas de
 # tiempo precargadas del G20 con lo que tenga Wikidata.
 # Una sola vez, en el repo: Settings → Pages → Source: "GitHub Actions".
+# Mientras Pages esté apagado no publica ni falla (ni manda mails): en cada subida sólo corre los tests.
 name: Publicar en GitHub Pages
 
 on:
@@ -20,7 +21,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    outputs:
+      pages: ${{ steps.pages.outputs.activo }}
+    steps:
+      - id: pages
+        name: ¿Está prendido GitHub Pages?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if salida=$(gh api "repos/$GITHUB_REPOSITORY/pages" 2>&1); then
+            echo "activo=true" >> "$GITHUB_OUTPUT"
+          elif grep -q "HTTP 404" <<<"$salida"; then
+            echo "activo=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages está apagado en este repo: no se publica. Se prende en Settings → Pages → Source: GitHub Actions."
+          else
+            # Ante cualquier otra respuesta se intenta publicar, para no dejar de hacerlo por un error de la consulta.
+            echo "activo=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: revisar
+    # Los lunes sólo se corre para publicar.
+    if: needs.revisar.outputs.pages == 'true' || github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,15 +59,18 @@ jobs:
           GEOFUN_BASE: /geofun/
       # Si Wikidata no responde se publica igual: esas líneas se consultan en vivo desde la app.
       - name: Precargar las líneas de tiempo del G20
+        if: needs.revisar.outputs.pages == 'true'
         run: npm run precargar
         continue-on-error: true
         timeout-minutes: 20
       - uses: actions/upload-pages-artifact@v4
+        if: needs.revisar.outputs.pages == 'true'
         with:
           path: dist
 
   deploy:
-    needs: build
+    needs: [revisar, build]
+    if: needs.revisar.outputs.pages == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

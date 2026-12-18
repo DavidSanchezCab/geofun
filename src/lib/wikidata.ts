@@ -279,8 +279,14 @@ export async function countryTimeline(
   limit = 70,
   ttl = 30 * DAY,
 ): Promise<HistEvent[]> {
+  // El país y sus 39 estados anteriores más conocidos. Sin ordenar, en países con historia larga (Alemania,
+  // China, India) el país mismo quedaba afuera de los 40 y la línea salía casi vacía.
   const q = `SELECT ?e ?eLabel ?date ?type ?typeLabel ?sl ?coord ?art ?state WHERE {
-    { SELECT DISTINCT ?state WHERE { wd:${countryQid} wdt:P1365* ?state } LIMIT 40 }
+    { SELECT ?state WHERE {
+        { SELECT DISTINCT ?state WHERE { wd:${countryQid} wdt:P1365* ?state } }
+        OPTIONAL { ?state wikibase:sitelinks ?ssl }
+        BIND(IF(?state = wd:${countryQid}, 1000000, COALESCE(?ssl, 0)) AS ?rank)
+      } ORDER BY DESC(?rank) LIMIT 40 }
     VALUES ?type { ${TYPE_VALUES} }
     ?e wdt:P17 ?state ; wdt:P31 ?type ; wikibase:sitelinks ?sl .
     OPTIONAL { ?e wdt:P580 ?d1 } OPTIONAL { ?e wdt:P585 ?d2 }

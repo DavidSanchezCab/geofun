@@ -18,6 +18,7 @@ import {
   setLabels,
   setLeanMap,
   setPins,
+  setQuizLine,
   type Camera,
   type ScreenArea,
 } from '../../map/core'
@@ -175,7 +176,7 @@ function freeArea(top: HTMLElement | null, bottom: HTMLElement | null): ScreenAr
   const h = window.innerHeight
   // De costado y abajo hay lugar extra para que el nombre que se pone debajo del punto no quede cortado.
   const side = window.innerWidth > 900 ? 120 : 64
-  let t = (top?.getBoundingClientRect().bottom ?? 0) + 16
+  let t = (top?.getBoundingClientRect().bottom ?? 72) + 16 // sin cartel arriba, queda la barra de la app
   let b = h - (bottom?.getBoundingClientRect().top ?? h) + 36
   const room = h - t - b
   if (room < 140) {
@@ -196,6 +197,20 @@ function withPoint([[w, s], [e, n]]: [[number, number], [number, number]], [x, y
     [Math.min(w, lon), Math.min(s, y)],
     [Math.max(e, lon), Math.max(n, y)],
   ]
+}
+
+/** Lleva el mapa a la respuesta de una pregunta de ubicar: nombre, pulso y encuadre (con el toque, si fue cerca). */
+function frameAnswer(r: Result, area: () => ScreenArea): () => void {
+  if (!r.q.reveal) return () => {}
+  const { bounds, label, name } = r.q.reveal
+  if (name) setPins([{ coord: label, label: name, color: '#22c55e', r: 5 }])
+  void pulseAt(label)
+  const frame = requestAnimationFrame(() => {
+    // El toque entra en el encuadre si quedó cerca; si fue en la otra punta del mundo, manda la respuesta.
+    const target = r.click && !r.ok && (r.km ?? 0) < 2500 ? withPoint(bounds, r.click) : bounds
+    void fitBounds(target, { area: area(), maxZoom: 5, duration: 900, sound: false })
+  })
+  return () => cancelAnimationFrame(frame)
 }
 
 function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter: string; count: number; mode: 'elegir' | 'escribir'; onExit: () => void }) {
@@ -285,16 +300,8 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   // en la parte que no tapan los carteles.
   useEffect(() => {
     if (!answered || !q?.reveal) return
-    const { bounds, label, name } = q.reveal
-    if (name) setPins([{ coord: label, label: name, color: '#22c55e', r: 5 }])
-    void pulseAt(label)
     cameraBefore.current ??= getCamera()
-    const frame = requestAnimationFrame(() => {
-      // El toque entra en el encuadre si quedó cerca; si fue en la otra punta del mundo, manda la respuesta.
-      const target = answered.click && !answered.ok && (answered.km ?? 0) < 2500 ? withPoint(bounds, answered.click) : bounds
-      void fitBounds(target, { area: freeArea(askRef.current, resultRef.current), maxZoom: 5, duration: 900, sound: false })
-    })
-    return () => cancelAnimationFrame(frame)
+    return frameAnswer(answered, () => freeArea(askRef.current, resultRef.current))
   }, [answered, q])
 
   const choose = (option: string) => {
@@ -543,6 +550,9 @@ function Overlay({ children }: { children: React.ReactNode }) {
 function Summary({ game, results, score, onAgain }: { game: GameDef; results: Result[]; score: number; onAgain: () => void }) {
   const ok = results.filter((r) => r.ok).length
   const isRecord = useMemo(() => saveRecord(game.id, score), [game.id, score])
+  const missed = useMemo(() => results.filter((r) => !r.ok), [results])
+  const [looking, setLooking] = useState<number | null>(null)
+  if (looking !== null && missed[looking]) return <Review items={missed} index={looking} onMove={setLooking} onBack={() => setLooking(null)} />
   const pct = Math.round((ok / results.length) * 100)
   const msg = pct === 100 ? '¡Perfecto! 🌟' : pct >= 80 ? '¡Muy bien!' : pct >= 50 ? 'Bien, vas aprendiendo' : 'Ahora ya sabés más que antes'
   return (
@@ -554,19 +564,28 @@ function Summary({ game, results, score, onAgain }: { game: GameDef; results: Re
           {ok} de {results.length} correctas · <b className="text-sol">{score} puntos</b>
           {isRecord && <span className="ml-2 chip bg-sol/20 text-sol animate-pop">¡Nuevo récord!</span>}
         </p>
-        {results.some((r) => !r.ok) && (
+        {missed.length > 0 && (
           <div className="mt-4">
-            <p className="text-xs uppercase tracking-wide text-slate-400">Para repasar</p>
+            <p className="text-xs uppercase tracking-wide text-slate-400">Para repasar · tocá una para verla en el mapa</p>
             <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">
-              {results
-                .filter((r) => !r.ok)
-                .map((r) => (
-                  <li key={r.q.key}>
-                    <button className="w-full rounded-xl px-2 py-1 text-left text-sm hover:bg-white/5" onClick={() => r.q.wiki && navigate('wiki', r.q.wiki)}>
+              {missed.map((r, k) => (
+                <li key={r.q.key}>
+                  <button
+                    className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-white/5"
+                    onClick={() => {
+                      play('tick')
+                      setLooking(k)
+                    }}
+                  >
+                    <span className="flex-1">
                       <span className="text-slate-400">{r.q.prompt}</span> → <b className="text-white">{r.q.answer}</b>
-                    </button>
-                  </li>
-                ))}
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-mar" aria-hidden>
+                      🗺️ Ver
+                    </span>
+                  </button>
+                </li>
+              ))}
             </ul>
           </div>
         )}
@@ -578,6 +597,70 @@ function Summary({ game, results, score, onAgain }: { game: GameDef; results: Re
             Otros juegos
           </button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Repaso de las que no salieron: el mapa muestra cada respuesta (y dónde se tocó), sin salir del juego. */
+function Review({ items, index, onMove, onBack }: { items: Result[]; index: number; onMove: (i: number) => void; onBack: () => void }) {
+  const r = items[index]
+  const cardRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    clearGameMarks()
+    r.q.onShow?.()
+    r.q.onReveal?.(r.ok)
+    if (r.q.reveal && r.click) setQuizLine(r.click, r.q.reveal.label)
+    return frameAnswer(r, () => freeArea(null, cardRef.current))
+  }, [r])
+  const move = (k: number) => {
+    play('click')
+    onMove(k)
+  }
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-3">
+      <div ref={cardRef} className="glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 animate-fade-up">
+        <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
+          <span>
+            Para repasar · {index + 1} de {items.length}
+          </span>
+          <button className="font-semibold hover:text-white" onClick={onBack}>
+            ← Volver al resumen
+          </button>
+        </div>
+        <div className="mt-2 flex items-center gap-3">
+          {r.q.image && <img src={r.q.image} alt="Bandera" className="h-12 w-auto rounded-md border border-white/10" />}
+          <div>
+            <p className="text-sm text-slate-400">{r.q.prompt}</p>
+            <p className="font-display text-2xl font-bold text-white">{r.q.answer}</p>
+          </div>
+        </div>
+        {(r.guess || r.km) && (
+          <p className="text-sm text-slate-300">
+            {r.q.kind === 'year' ? (
+              <>
+                Dijiste {r.guess} ({r.km} años de diferencia)
+              </>
+            ) : (
+              <>
+                {r.guess && <>{r.q.kind === 'map' ? 'Tocaste' : 'Elegiste'} {r.guess}</>}
+                {r.guess && r.km ? ' · ' : ''}
+                {r.km ? <>{r.guess ? 'a' : 'Tu toque quedó a'} {fmtKm(r.km)}</> : null}
+              </>
+            )}
+          </p>
+        )}
+        {r.q.wiki && <MoreAbout title={r.q.wiki} key={r.q.key} />}
+        {items.length > 1 && (
+          <div className="mt-3 flex gap-2">
+            <button className="btn-ghost flex-1" disabled={index === 0} onClick={() => move(index - 1)}>
+              ‹ Anterior
+            </button>
+            <button className="btn-primary flex-1" disabled={index === items.length - 1} onClick={() => move(index + 1)}>
+              Siguiente ›
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

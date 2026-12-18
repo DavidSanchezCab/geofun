@@ -46,7 +46,7 @@ npm run check      # tipos + lint + tests
 npm run build      # versión para publicar, en dist/
 ```
 
-Se publica sola en GitHub Pages (https://davidsanchezcab.github.io/geofun/) cada vez que se sube algo a `main`: lo hace `.github/workflows/pages.yml`, que corre `npm run check` y arma la app con `GEOFUN_BASE=/geofun/`.
+Se publica sola en GitHub Pages (https://davidsanchezcab.github.io/geofun/) cada vez que se sube algo a `main`: lo hace `.github/workflows/pages.yml`, que corre `npm run check` y arma la app con `GEOFUN_BASE=/geofun/`. Mientras Pages esté apagado en el repo, el workflow sólo corre los tests: no publica ni falla.
 
 ### Datos móviles
 

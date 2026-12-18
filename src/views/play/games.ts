@@ -266,9 +266,8 @@ export const GAMES: GameDef[] = [
             answer: prov.capital,
             wiki: prov.capital,
             onShow: () => setFeatureFlag('admin1', prov.key, 'quiz', 'ok'),
-            onReveal: () => {
-              if (prov.capitalCoord) void pulseAt(prov.capitalCoord)
-            },
+            // La provincia puede ser chica o estar lejos (Islas Marianas del Norte): el mapa va hasta ella.
+            reveal: { bounds: boundsOf(prov.feature), label: prov.capitalCoord ?? prov.label, name: prov.capital },
           }
         }
         return {
