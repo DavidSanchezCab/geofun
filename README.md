@@ -32,8 +32,9 @@ Geografía para curiosos: un globo 3D para explorar, juegos para poner a prueba 
 ## Principios
 
 - **Nada de datos escritos a mano.** En el código hay catálogos (qué consultar y cómo mostrarlo), no hechos. Si cambia una capital o un país, la app se entera sola.
-- **Se pide una vez.** Cada respuesta se guarda en la caché del navegador con un tiempo de vida (de 12 horas a 90 días según el dato) y no se vuelve a pedir mientras sirva. Desde Ajustes se ve cuánto ocupa y se puede borrar.
+- **Se pide una vez.** Cada respuesta se guarda en la caché del navegador con un tiempo de vida (de 12 horas a 90 días según el dato) y no se vuelve a pedir mientras sirva. Desde Ajustes se ve cuánto ocupa y se puede borrar. Una vez por semana se barre lo guardado hace más de 120 días, para que no crezca para siempre.
 - **Gratis y sin claves.** Ninguna fuente necesita cuenta ni API key.
+- **Sin terceros de más.** Las fuentes tipográficas viajan con la app (Fontsource) en vez de pedirse a Google Fonts: abrir geofun no le pasa la IP a nadie más que a las fuentes de datos.
 
 ## Cómo correrlo
 

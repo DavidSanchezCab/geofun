@@ -38,3 +38,23 @@ describe('cachedJson con swr', () => {
     expect(await cachedJson(url, { ttl: 30 * DAY })).toEqual({ v: 'nueva' })
   })
 })
+
+describe('barrido de la caché', () => {
+  it('borra lo guardado hace más de 120 días y deja lo reciente', async () => {
+    const now = Date.now()
+    const store = new Map<string, Response>([
+      ['vieja', new Response('{}', { headers: { 'x-geofun-at': String(now - 200 * DAY) } })],
+      ['nueva', new Response('{}', { headers: { 'x-geofun-at': String(now - 10 * DAY) } })],
+      ['sin-fecha', new Response('{}')],
+    ])
+    const cache = {
+      keys: async () => Array.from(store.keys()),
+      match: async (k: string) => store.get(k)?.clone(),
+      delete: async (k: string) => store.delete(k),
+    }
+    vi.stubGlobal('caches', { open: async () => cache })
+    const { sweepCache } = await import('../cache')
+    expect(await sweepCache(120 * DAY, now)).toBe(2)
+    expect(Array.from(store.keys())).toEqual(['nueva'])
+  })
+})

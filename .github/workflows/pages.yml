@@ -11,10 +11,10 @@ on:
   schedule:
     - cron: '17 6 * * 1'
 
+# Cada trabajo con lo mínimo que necesita: el permiso de publicar queda sólo en deploy, no en build, que
+# instala y corre dependencias de terceros.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -23,6 +23,8 @@ concurrency:
 jobs:
   revisar:
     runs-on: ubuntu-latest
+    permissions:
+      pages: read
     outputs:
       pages: ${{ steps.pages.outputs.activo }}
     steps:
@@ -72,6 +74,9 @@ jobs:
     needs: [revisar, build]
     if: needs.revisar.outputs.pages == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -4,6 +4,7 @@ import { gibsDomains, gibsLegend, gibsMetadata, OCEAN_FEATURE_CONCEPTS, type Oce
 import { CONCEPT_BY_ID } from '../data/landforms'
 import { cachedJson, DAY } from './cache'
 import { conceptQids } from './landforms'
+import { capitalize } from './text'
 import { isQidLabel, parsePoint, qidOf, sparql } from './wikidata'
 
 const dateCache = new Map<string, Promise<string | null>>()
@@ -84,7 +85,7 @@ export async function oceanFeatures(): Promise<FeatureCollection<Point, OceanFea
     seen.add(qid)
     const concept = byConceptQid.get(qidOf(r.t)) ?? 'fosa'
     const depth = r.depth ? Number(r.depth) : undefined
-    const name = r.xLabel[0].toUpperCase() + r.xLabel.slice(1)
+    const name = capitalize(r.xLabel)
     features.push({
       type: 'Feature',
       properties: {

@@ -1,5 +1,6 @@
 // Nombre, autor, fecha y artículo de cada proyección, leídos de Wikidata.
 import { DAY } from './cache'
+import { capitalize } from './text'
 import { isQidLabel, qidOf, sparql } from './wikidata'
 
 export interface ProjectionMeta {
@@ -49,7 +50,7 @@ export async function projectionMeta(qids: string[], { parentArticle = false } =
     out.set(qid, m)
   }
   for (const m of out.values()) {
-    m.label = m.label[0].toUpperCase() + m.label.slice(1)
+    m.label = capitalize(m.label)
     const par = parent.get(m.qid)
     if (m.wiki?.lang !== 'es' && par) m.wiki = { lang: 'es', title: par.title }
   }

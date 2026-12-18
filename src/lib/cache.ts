@@ -133,3 +133,36 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     )
   })
 }
+
+/** Lo vencido nunca se borraba: cada artículo, consulta o línea de tiempo vista quedaba guardada para siempre.
+ * Borra lo guardado hace más de `maxAge` (por defecto 120 días; lo que más dura vale 90) y devuelve cuántas
+ * entradas sacó. Se corre como mucho una vez por semana. */
+export async function sweepCache(maxAge = 120 * DAY, now = Date.now()): Promise<number> {
+  const cache = await openCache()
+  if (!cache) return 0
+  let removed = 0
+  for (const req of await cache.keys()) {
+    const hit = await cache.match(req)
+    const at = Number(hit?.headers.get(STAMP) ?? 0)
+    if (!at || now - at > maxAge) {
+      await cache.delete(req)
+      removed++
+    }
+  }
+  return removed
+}
+
+const SWEEP_KEY = 'geofun-barrido'
+
+export function sweepCacheWeekly(now = Date.now()) {
+  try {
+    const last = Number(localStorage.getItem(SWEEP_KEY) ?? 0)
+    if (now - last < 7 * DAY) return
+    localStorage.setItem(SWEEP_KEY, String(now))
+  } catch {
+    return
+  }
+  const run = () => void sweepCache().catch(() => {})
+  if ('requestIdleCallback' in globalThis) requestIdleCallback(run, { timeout: 30_000 })
+  else setTimeout(run, 10_000)
+}

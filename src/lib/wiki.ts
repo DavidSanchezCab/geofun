@@ -197,20 +197,6 @@ export async function enToEsTitles(titles: string[]): Promise<Map<string, string
   return out
 }
 
-/** Título del artículo en español para un ítem de Wikidata. */
-export async function titleForQid(qid: string): Promise<string | null> {
-  const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=sitelinks&sitefilter=eswiki|enwiki&format=json&origin=*`
-  type R = { entities: Record<string, { sitelinks?: Record<string, { title: string }> }> }
-  try {
-    const data = await cachedJson<R>(url, { ttl: 30 * DAY })
-    const links = data.entities[qid]?.sitelinks
-    return links?.eswiki?.title ?? null
-  } catch {
-    return null
-  }
-}
-
-/** Miniaturas de varios artículos en un solo pedido. */
 /**
  * La imagen principal de un artículo a un ancho razonable. La original suele pesar más de 1 MB;
  * 960 px es uno de los anchos que Wikimedia ya tiene generados y alcanza para celular y compu.

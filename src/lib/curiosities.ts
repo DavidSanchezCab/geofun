@@ -320,4 +320,3 @@ export async function curiositiesFor(countryId: string): Promise<Curiosity[]> {
   return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((c) => c.countries?.includes(countryId) && (c.countries?.length ?? 0) <= 3)
 }
 
-export const CURIOSITY_TOPICS = Array.from(new Set(GENERATORS.map((g) => `${g.emoji} ${g.topic}`)))

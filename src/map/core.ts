@@ -509,10 +509,6 @@ function startSpin() {
   step()
 }
 
-export function stopSpin() {
-  state.spinning = false
-}
-
 // ---------------------------------------------------------------------------
 // Día y noche
 

@@ -14,6 +14,9 @@ import { runnerImport } from 'vite'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const out = resolve(root, process.argv[2] ?? 'dist')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// En GitHub Actions, las fallas se marcan como aviso para que se vean en el resumen de la corrida y no queden
+// enterradas en el registro (la publicación sigue igual: lo que falta se consulta en vivo).
+const avisar = (texto) => console.warn(process.env.GITHUB_ACTIONS ? `::warning::${texto}` : texto)
 
 // Wikidata pide que cada programa que consulta se identifique.
 const baseFetch = globalThis.fetch
@@ -61,6 +64,7 @@ const intentar = async (nombre, fn) => {
       if (intento < 3) await sleep(5000 * intento)
     }
   }
+  avisar(`${nombre}: no se precargó; en la app se consulta en vivo.`)
 }
 
 grabando = true
@@ -75,7 +79,9 @@ await intentar('Ríos de las ciudades', () => wd.cityRivers())
 await intentar('Ejemplos de accidentes geográficos', async () => {
   const qids = await landforms.conceptQids()
   const jugables = datosAccidentes.CONCEPTS.filter((c) => datosAccidentes.PLAYABLE_GROUPS.includes(c.group) && qids.has(c.id))
-  for (const c of jugables) await landforms.examplesOf(qids.get(c.id), { limit: 8 }).catch(() => [])
+  const faltan = []
+  for (const c of jugables) await landforms.examplesOf(qids.get(c.id), { limit: 8 }).catch(() => faltan.push(c.id))
+  if (faltan.length) avisar(`Ejemplos de accidentes sin precargar (Wikidata no contestó): ${faltan.join(', ')}.`)
 })
 await intentar('Proyecciones', async () => {
   await proyecciones.projectionMeta(datosProyecciones.PROJECTIONS.map((p) => p.qid))
@@ -99,7 +105,7 @@ let countries = []
 try {
   countries = await tl.g20Countries()
 } catch (err) {
-  console.warn(`No pude pedir la lista del G20 a Wikidata (${err.message}): sin líneas precargadas.`)
+  avisar(`No pude pedir la lista del G20 a Wikidata (${err.message}): sin líneas precargadas.`)
 }
 
 const paises = {}
@@ -117,6 +123,7 @@ for (const c of countries) {
       if (intento < 3) await sleep(5000 * intento)
     }
   }
+  if (!paises[c.qid]) avisar(`Línea de tiempo de ${c.name}: no se precargó; en la app se consulta en vivo.`)
 }
 
 await writeFile(join(dir, 'indice.json'), JSON.stringify({ v: 1, generado, paises }))

@@ -1,6 +1,6 @@
 // Wikidata (SPARQL): capitales, provincias, líneas de tiempo, ríos de ciudades y datos sueltos.
 import { cachedJson, DAY, HOUR, hashKey } from './cache'
-import { fmtUtcOffset, utcOffsetMinutes, wikidataYear } from './text'
+import { capitalize, fmtUtcOffset, utcOffsetMinutes, wikidataYear } from './text'
 
 const ENDPOINT = 'https://query.wikidata.org/sparql'
 
@@ -97,7 +97,6 @@ export interface CountryFacts {
   capitals: { name: string; coord: [number, number] | null }[]
   languages: string[]
   currencies: string[]
-  neighbors: { qid: string; name: string }[]
   highest?: { name: string; elevation?: number }
   lowest?: { name: string; elevation?: number }
   population?: { value: number; year?: number }
@@ -117,7 +116,6 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
     { ?c wdt:P36 ?v . BIND("capital" AS ?p) OPTIONAL { ?v wdt:P625 ?x } }
     UNION { ?c wdt:P37 ?v . BIND("idioma" AS ?p) }
     UNION { ?c wdt:P38 ?v . BIND("moneda" AS ?p) }
-    UNION { ?c wdt:P47 ?v . ?v wdt:P31 wd:Q3624078 . BIND("limita" AS ?p) }
     UNION { ?c wdt:P610 ?v . BIND("cumbre" AS ?p) OPTIONAL { ?v wdt:P2044 ?x } }
     UNION { ?c wdt:P1589 ?v . BIND("bajo" AS ?p) OPTIONAL { ?v wdt:P2044 ?x } }
     UNION { ?c p:P1082 ?st . ?st ps:P1082 ?v . OPTIONAL { ?st pq:P585 ?x } BIND("poblacion" AS ?p) }
@@ -132,7 +130,7 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
     SERVICE wikibase:label { bd:serviceParam wikibase:language "es,en". }
   }`
   const rows = await sparql(q)
-  const facts: CountryFacts = { capitals: [], languages: [], currencies: [], neighbors: [], namedAfter: [], utcOffsets: [] }
+  const facts: CountryFacts = { capitals: [], languages: [], currencies: [], namedAfter: [], utcOffsets: [] }
   const label = (r: Row) => r.vLabel ?? r.v
   let popYear = -Infinity
   const offsets: number[] = []
@@ -146,9 +144,6 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
         break
       case 'moneda':
         if (!isQidLabel(label(r))) facts.currencies.push(label(r))
-        break
-      case 'limita':
-        if (!isQidLabel(label(r)) && !facts.neighbors.some((n) => n.qid === qidOf(r.v))) facts.neighbors.push({ qid: qidOf(r.v), name: label(r) })
         break
       case 'cumbre':
         if (!isQidLabel(label(r))) facts.highest = { name: label(r), elevation: r.x ? Number(r.x) : undefined }
@@ -323,11 +318,11 @@ function rowsToEvents(rows: Row[]): HistEvent[] {
     const name = (art && titleName(art)) || r.eLabel
     byQid.set(qid, {
       qid,
-      name: name[0].toUpperCase() + name.slice(1),
+      name: capitalize(name),
       date: r.date,
       year,
       type: qidOf(r.type),
-      typeLabel: r.typeLabel ? r.typeLabel[0].toUpperCase() + r.typeLabel.slice(1) : '',
+      typeLabel: capitalize(r.typeLabel ?? ''),
       sitelinks: Number(r.sl),
       coord: parsePoint(r.coord),
       article: art,
@@ -423,7 +418,7 @@ export async function cityRivers(): Promise<CityRiver[]> {
     const coord = parsePoint(r.coord)
     if (!coord) continue
     const key = qidOf(r.city)
-    const river = r.riverLabel[0].toUpperCase() + r.riverLabel.slice(1)
+    const river = capitalize(r.riverLabel)
     const sl = Number(r.rsl)
     const prev = byCity.get(key)
     if (prev) {

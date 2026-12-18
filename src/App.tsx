@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { MapView } from './map/MapView'
 import { TopBar } from './components/TopBar'
 import { Toast } from './components/Toast'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Welcome } from './components/Welcome'
 import { Spinner } from './components/ui'
 import { parseHash, useStore } from './store'
@@ -50,12 +51,14 @@ export default function App() {
     <div className="relative h-full w-full overflow-hidden">
       <MapView hidden={mapHidden} />
       <TopBar />
-      <Suspense fallback={<div className="fixed inset-x-0 top-24 z-20 grid place-items-center"><Spinner /></div>}>
-        {view === 'explorar' && <ExploreView />}
-        {view === 'jugar' && <PlayView />}
-        {view === 'wiki' && <WikiView />}
-        {view === 'proyecciones' && <ProjectionsView />}
-      </Suspense>
+      <ErrorBoundary resetKey={view}>
+        <Suspense fallback={<div className="fixed inset-x-0 top-24 z-20 grid place-items-center"><Spinner /></div>}>
+          {view === 'explorar' && <ExploreView />}
+          {view === 'jugar' && <PlayView />}
+          {view === 'wiki' && <WikiView />}
+          {view === 'proyecciones' && <ProjectionsView />}
+        </Suspense>
+      </ErrorBoundary>
       <Welcome />
       <Toast />
     </div>

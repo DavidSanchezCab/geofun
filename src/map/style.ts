@@ -27,7 +27,6 @@ export const lowZoomBackground = (lens: 'geografia' | 'historia'): ExpressionSpe
 const BY_LENS = (geografia: string, historia: string): ExpressionSpecification => ['match', ['global-state', 'lens'], 'historia', historia, geografia]
 
 const ALL: Lens[] = ['geografia', 'fisico', 'oceano', 'satelite', 'noche', 'historia']
-const LIGHT: Lens[] = ['geografia', 'fisico', 'historia']
 
 // Rampas de color por altura (metros). El terreno de AWS incluye batimetría (valores negativos).
 export const RELIEF_PHYSICAL: ExpressionSpecification = [
@@ -451,4 +450,3 @@ export function lensVisibility(style: StyleSpecification, lens: Lens, opts: { la
   return out
 }
 
-export const LIGHT_LENSES = LIGHT
