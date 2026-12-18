@@ -32,8 +32,12 @@ export function parsePoint(wkt?: string): [number, number] | null {
   return m ? [Number(m[1]), Number(m[2])] : null
 }
 
-/** Etiquetas sin traducir vienen como "Q12345": no sirven para mostrar. */
-export const isQidLabel = (label?: string) => !label || /^Q\d+$/.test(label)
+/** Etiquetas sin traducir vienen como "Q12345" y los valores desconocidos como un enlace
+ * (http://www.wikidata.org/.well-known/genid/…): ninguno de los dos sirve para mostrar. */
+export const isQidLabel = (label?: string) => !label || /^Q\d+$/.test(label) || /^https?:\/\//.test(label)
+
+/** Nombre según Wikipedia: el título del artículo sin la aclaración final entre paréntesis («Tratado de París (1783)»). */
+export const titleName = (article: string) => article.replace(/\s*\([^)]*\)\s*$/, '').trim()
 
 // ---------------------------------------------------------------------------
 // Ficha de un país
@@ -83,7 +87,7 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
   for (const r of rows) {
     switch (r.p) {
       case 'capital':
-        if (!facts.capitals.some((c) => c.name === label(r))) facts.capitals.push({ name: label(r), coord: parsePoint(r.x) })
+        if (!isQidLabel(label(r)) && !facts.capitals.some((c) => c.name === label(r))) facts.capitals.push({ name: label(r), coord: parsePoint(r.x) })
         break
       case 'idioma':
         if (!isQidLabel(label(r))) facts.languages.push(label(r))
@@ -115,7 +119,7 @@ export async function countryFacts(qid: string): Promise<CountryFacts> {
         facts.demonym = r.v
         break
       case 'mano':
-        facts.drivingSide = label(r)
+        if (!isQidLabel(label(r))) facts.drivingSide = label(r)
         break
       case 'nombre':
         if (!isQidLabel(label(r))) facts.namedAfter.push(label(r))
@@ -244,7 +248,7 @@ function rowsToEvents(rows: Row[]): HistEvent[] {
   const nowYear = new Date().getFullYear()
   for (const r of rows) {
     const qid = qidOf(r.e)
-    if (isQidLabel(r.eLabel)) continue
+    if (isQidLabel(r.eLabel) && !r.art) continue
     const year = wikidataYear(r.date)
     if (year === null || year > nowYear) continue
     const prev = byQid.get(qid)
@@ -253,9 +257,12 @@ function rowsToEvents(rows: Row[]): HistEvent[] {
       continue
     }
     const art = r.art ? decodeURIComponent(r.art.slice(r.art.lastIndexOf('/') + 1)).replace(/_/g, ' ') : undefined
+    // El título del artículo de Wikipedia está más vigilado que la etiqueta de Wikidata, que puede estar vandalizada
+    // (el terremoto de Mendoza de 1920 figuraba con una grosería desde 2023).
+    const name = (art && titleName(art)) || r.eLabel
     byQid.set(qid, {
       qid,
-      name: r.eLabel[0].toUpperCase() + r.eLabel.slice(1),
+      name: name[0].toUpperCase() + name.slice(1),
       date: r.date,
       year,
       type: qidOf(r.type),
