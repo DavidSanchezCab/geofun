@@ -34,6 +34,8 @@ export function GeoBar() {
   const openPanel = useStore((s) => s.openPanel)
   const { data, error } = useAsync(() => quakes(feed), [feed])
   const [learn, setLearn] = useState(false)
+  // En el celular la leyenda se pliega: con ella abierta la barra ocupaba cinco renglones.
+  const [legend, setLegend] = useState(false)
   const strongest = data?.features[0]
   const concepts = CONCEPTS.filter((c) => c.group === 'geologia')
 
@@ -91,20 +93,32 @@ export function GeoBar() {
               )}
             </span>
           )}
-          <span className="flex items-center gap-1.5" aria-label="Color según la profundidad del foco">
-            Profundidad:
-            {DEPTH_COLORS.map(([km, color], i) => (
-              <span key={km} className="flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} aria-hidden />
-                {i === DEPTH_COLORS.length - 1 ? `${km} km` : km}
-              </span>
-            ))}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-0.5 w-4 rounded" style={{ background: '#fb7185' }} aria-hidden /> una placa se hunde bajo otra
-            <span className="ml-2 inline-block h-0.5 w-4 rounded" style={{ background: '#fdba74' }} aria-hidden /> otros límites
-            <span className="ml-2 text-sol" aria-hidden>▲</span> volcán
-          </span>
+          <button
+            onClick={() => {
+              play('click')
+              setLegend((x) => !x)
+            }}
+            aria-expanded={legend}
+            className="font-semibold text-slate-200 underline-offset-2 hover:underline sm:hidden"
+          >
+            {legend ? 'Ocultar colores' : '¿Qué es cada color?'}
+          </button>
+          <div className={`${legend ? 'flex' : 'hidden'} flex-wrap items-center gap-x-4 gap-y-1 sm:flex`}>
+            <span className="flex items-center gap-1.5" aria-label="Color según la profundidad del foco">
+              Profundidad:
+              {DEPTH_COLORS.map(([km, color], i) => (
+                <span key={km} className="flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} aria-hidden />
+                  {i === DEPTH_COLORS.length - 1 ? `${km} km` : km}
+                </span>
+              ))}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-0.5 w-4 rounded" style={{ background: '#fb7185' }} aria-hidden /> una placa se hunde bajo otra
+              <span className="ml-2 inline-block h-0.5 w-4 rounded" style={{ background: '#fdba74' }} aria-hidden /> otros límites
+              <span className="ml-2 text-sol" aria-hidden>▲</span> volcán
+            </span>
+          </div>
         </div>
 
         {learn && (
