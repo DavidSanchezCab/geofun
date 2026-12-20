@@ -4,6 +4,7 @@ import type { ExpressionSpecification, LayerSpecification, SkySpecification, Sty
 import type { FeatureCollection } from 'geojson'
 import type { Lens } from '../store'
 import type { Theme } from '../lib/theme'
+import { DEPTH_COLORS } from '../data/geology'
 
 export const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 
@@ -26,7 +27,7 @@ export const WATER = { geografia: OCEAN, historia: '#a9c4d4' }
 export const lowZoomBackground = (lens: 'geografia' | 'historia'): ExpressionSpecification => ['step', ['zoom'], WATER[lens], LOW_ZOOM, LAND[lens]]
 const BY_LENS = (geografia: string, historia: string): ExpressionSpecification => ['match', ['global-state', 'lens'], 'historia', historia, geografia]
 
-const ALL: Lens[] = ['geografia', 'fisico', 'oceano', 'satelite', 'noche', 'historia']
+const ALL: Lens[] = ['geografia', 'fisico', 'oceano', 'geologia', 'satelite', 'noche', 'historia']
 
 // Rampas de color por altura (metros). El terreno de AWS incluye batimetría (valores negativos).
 export const RELIEF_PHYSICAL: ExpressionSpecification = [
@@ -40,6 +41,13 @@ export const RELIEF_OCEAN: ExpressionSpecification = [
   -11000, '#020b24', -8000, '#06184a', -6000, '#0a2a6e', -5000, '#0d3a8c', -4000, '#1552a8', -3000, '#1f6dc0',
   -2000, '#2f88d1', -1000, '#4aa3de', -200, '#78c2ea', -50, '#a8dcf3', -1, '#cdebf7',
   0, '#cfc8b8', 1000, '#b5ab97', 3000, '#958a75', 6000, '#e9e6df',
+]
+
+// Geología: relieve en grises y azules apagados, para que resalten sismos, placas y volcanes.
+export const RELIEF_GEO: ExpressionSpecification = [
+  'interpolate', ['linear'], ['elevation'],
+  -11000, '#0b1324', -6000, '#132038', -3000, '#1c2d4a', -200, '#2c4266', -1, '#3b5378',
+  0, '#4b4f55', 500, '#5d6066', 1500, '#74767a', 3000, '#8f8f90', 5500, '#c9c9c9',
 ]
 
 type Meta = { lenses: Lens[]; label?: boolean }
@@ -76,7 +84,7 @@ export function buildStyle(): StyleSpecification {
     // ---- Bases raster
     L({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 200 } }, ['satelite']),
     L({ id: 'night-lights', type: 'raster', source: 'night', paint: { 'raster-brightness-max': 1, 'raster-saturation': 0.2 } }, ['noche']),
-    L({ id: 'relief', type: 'color-relief', source: 'dem', paint: { 'color-relief-color': RELIEF_PHYSICAL } }, ['fisico', 'oceano']),
+    L({ id: 'relief', type: 'color-relief', source: 'dem', paint: { 'color-relief-color': RELIEF_PHYSICAL } }, ['fisico', 'oceano', 'geologia']),
 
     // ---- Agua y tierra (vectorial de OpenFreeMap)
     L({ id: 'water', type: 'fill', source: 'ofm', 'source-layer': 'water', paint: { 'fill-color': OCEAN } }, ['historia']),
@@ -102,7 +110,7 @@ export function buildStyle(): StyleSpecification {
         'hillshade-shadow-color': '#1b2433',
         'hillshade-highlight-color': '#ffffff',
       },
-    }, ['geografia', 'fisico', 'oceano']),
+    }, ['geografia', 'fisico', 'oceano', 'geologia']),
 
     L({ id: 'water-over', type: 'fill', source: 'ofm', 'source-layer': 'water', paint: { 'fill-color': OCEAN } }, ['geografia']),
     L({ id: 'lakes-low', type: 'fill', source: 'lakes-low', maxzoom: LOW_ZOOM, paint: { 'fill-color': BY_LENS(WATER.geografia, WATER.historia) } }, ['geografia', 'historia']),
@@ -157,7 +165,7 @@ export function buildStyle(): StyleSpecification {
         'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 5, 1.4],
         'line-opacity': ['match', ['global-state', 'lens'], 'fisico', 0.45, 'oceano', 0.5, 'noche', 0.6, 0.9],
       },
-    }, ['geografia', 'fisico', 'oceano', 'satelite', 'noche']),
+    }, ['geografia', 'fisico', 'oceano', 'geologia', 'satelite', 'noche']),
     L({
       id: 'boundary-2', type: 'line', source: 'ofm', 'source-layer': 'boundary', minzoom: 5.5,
       filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]],
@@ -165,7 +173,7 @@ export function buildStyle(): StyleSpecification {
         'line-color': ['match', ['global-state', 'lens'], 'satelite', '#fde68a', 'noche', '#64748b', 'geografia', '#ffffff', '#3f3f46'],
         'line-width': 1.6,
       },
-    }, ['geografia', 'fisico', 'oceano', 'satelite', 'noche']),
+    }, ['geografia', 'fisico', 'oceano', 'geologia', 'satelite', 'noche']),
     L({
       id: 'roads', type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: 6,
       filter: ['match', ['get', 'class'], ['motorway', 'trunk'], true, false],
@@ -176,21 +184,21 @@ export function buildStyle(): StyleSpecification {
     L({
       id: 'countries-hover', type: 'fill', source: 'countries',
       paint: { 'fill-color': '#ffffff', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.28, 0] },
-    }, ['geografia', 'satelite', 'noche', 'fisico', 'oceano']),
+    }, ['geografia', 'satelite', 'noche', 'fisico', 'oceano', 'geologia']),
     L({
       id: 'countries-selected-glow', type: 'line', source: 'countries',
       paint: {
         'line-color': '#fbbf24', 'line-width': 9, 'line-blur': 6,
         'line-opacity': ['case', ['==', ['get', 'id'], ['global-state', 'selected']], 0.8, 0],
       },
-    }, ['geografia', 'fisico', 'oceano', 'satelite', 'noche', 'historia']),
+    }, ['geografia', 'fisico', 'oceano', 'geologia', 'satelite', 'noche', 'historia']),
     L({
       id: 'countries-selected', type: 'line', source: 'countries',
       paint: {
         'line-color': '#fde68a', 'line-width': 2.4,
         'line-opacity': ['case', ['==', ['get', 'id'], ['global-state', 'selected']], 1, 0],
       },
-    }, ['geografia', 'fisico', 'oceano', 'satelite', 'noche', 'historia']),
+    }, ['geografia', 'fisico', 'oceano', 'geologia', 'satelite', 'noche', 'historia']),
     L({ id: 'marine-hit', type: 'fill', source: 'marine', paint: { 'fill-color': '#38bdf8', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.18, ['==', ['feature-state', 'quiz'], 'ok'], 0.6, ['==', ['feature-state', 'quiz'], 'bad'], 0.6, 0] } }, ALL),
     L({ id: 'regions-hit', type: 'fill', source: 'regions', paint: { 'fill-color': '#fbbf24', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.25, 0] } }, ['fisico']),
     L({ id: 'daylight', type: 'fill', source: 'daylight', paint: { 'fill-color': '#fde68a', 'fill-opacity': 0.13 } }, ['noche']),
@@ -211,7 +219,7 @@ export function buildStyle(): StyleSpecification {
         'text-halo-color': ['match', ['global-state', 'lens'], 'oceano', '#0b2a5a', 'fisico', '#0b2a5a', '#173f6f'],
         'text-halo-width': 1,
       },
-    }, ['geografia', 'fisico', 'oceano', 'historia'], true),
+    }, ['geografia', 'fisico', 'oceano', 'geologia', 'historia'], true),
     L({
       id: 'regions-labels', type: 'symbol', source: 'regions',
       filter: ['!', ['match', ['get', 'FEATURECLA'], ['Continent', 'Geoarea', 'Island group', 'Island'], true, false]],
@@ -243,6 +251,42 @@ export function buildStyle(): StyleSpecification {
       layout: { 'text-field': ['get', 'label'], 'text-font': FONT_ITALIC, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 10, 5, 13], 'text-max-width': 9, 'text-anchor': 'top', 'text-offset': [0, 0.7] },
       paint: { 'text-color': '#e0f2fe', 'text-halo-color': '#082f6b', 'text-halo-width': 1.3 },
     }, ['oceano'], true),
+
+    // ---- Geología: placas, volcanes y sismos
+    L({
+      id: 'plates', type: 'line', source: 'plates',
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': ['case', ['get', 'subduction'], '#fb7185', '#fdba74'],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 1, ['case', ['get', 'subduction'], 2, 1.2], 6, ['case', ['get', 'subduction'], 4, 2.5]],
+        'line-opacity': 0.85,
+      },
+    }, ['geologia']),
+    L({
+      id: 'volcanoes', type: 'symbol', source: 'volcanoes',
+      layout: {
+        'text-field': ['step', ['zoom'], '▲', 3.5, ['format', '▲\n', {}, ['get', 'label'], { 'font-scale': 0.85 }]],
+        'text-font': FONT_BOLD, 'text-size': ['interpolate', ['linear'], ['zoom'], 1, 9, 6, 14], 'text-max-width': 8,
+        'text-allow-overlap': ['step', ['zoom'], true, 3.5, false], 'text-anchor': 'top', 'text-offset': [0, -0.5],
+      },
+      paint: { 'text-color': '#fde68a', 'text-halo-color': '#3b1d0a', 'text-halo-width': 1.3 },
+    }, ['geologia']),
+    L({
+      id: 'quakes', type: 'circle', source: 'quakes',
+      layout: { 'circle-sort-key': ['get', 'mag'] },
+      paint: {
+        'circle-radius': ['interpolate', ['exponential', 1.6], ['get', 'mag'], 2.5, 2.5, 5, 7, 7, 16, 9, 30],
+        'circle-color': ['interpolate', ['linear'], ['get', 'depth'], ...DEPTH_COLORS.flat()] as unknown as ExpressionSpecification,
+        'circle-opacity': 0.75,
+        'circle-stroke-color': '#0f172a',
+        'circle-stroke-width': 1,
+      },
+    }, ['geologia']),
+    L({
+      id: 'quakes-labels', type: 'symbol', source: 'quakes', filter: ['>=', ['get', 'mag'], 5],
+      layout: { 'text-field': ['get', 'label'], 'text-font': FONT_BOLD, 'text-size': 11, 'symbol-sort-key': ['-', 0, ['get', 'mag']] },
+      paint: { 'text-color': '#ffffff', 'text-halo-color': '#0f172a', 'text-halo-width': 1.4 },
+    }, ['geologia'], true),
     L({
       id: 'hist-labels', type: 'symbol', source: 'hist-labels',
       layout: {
@@ -326,7 +370,7 @@ export function buildStyle(): StyleSpecification {
         'text-halo-color': ['match', ['global-state', 'lens'], 'satelite', '#111827', 'noche', '#0f172a', 'rgba(255,255,255,0.85)'],
         'text-halo-width': 1.5,
       },
-    }, ['geografia', 'satelite', 'noche', 'fisico', 'oceano'], true),
+    }, ['geografia', 'satelite', 'noche', 'fisico', 'oceano', 'geologia'], true),
 
     L({
       id: 'country-labels-small', type: 'symbol', source: 'country-labels', minzoom: 3.2, maxzoom: 7, filter: ['<', ['get', 'pop'], 1500000],
@@ -340,7 +384,7 @@ export function buildStyle(): StyleSpecification {
         'text-halo-color': ['match', ['global-state', 'lens'], 'satelite', '#111827', 'noche', '#0f172a', 'rgba(255,255,255,0.85)'],
         'text-halo-width': 1.5,
       },
-    }, ['geografia', 'satelite', 'noche', 'fisico', 'oceano'], true),
+    }, ['geografia', 'satelite', 'noche', 'fisico', 'oceano', 'geologia'], true),
 
     L({
       id: 'admin1-labels', type: 'symbol', source: 'admin1-labels',
@@ -430,6 +474,9 @@ export function buildStyle(): StyleSpecification {
       'admin2-labels': { type: 'geojson', data: EMPTY },
       'admin1-capitals': { type: 'geojson', data: EMPTY },
       pins: { type: 'geojson', data: EMPTY },
+      plates: { type: 'geojson', data: EMPTY, attribution: 'Placas: Bird (2003), PB2002' },
+      volcanoes: { type: 'geojson', data: EMPTY },
+      quakes: { type: 'geojson', data: EMPTY, attribution: 'Sismos: USGS' },
       'quiz-line': { type: 'geojson', data: EMPTY },
     },
     layers,

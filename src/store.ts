@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { DEFAULT_QUAKE_FEED } from './data/geology'
 import type { Curiosity } from './lib/curiosities'
 import type { ThemePref } from './lib/theme'
 
 export type View = 'explorar' | 'jugar' | 'wiki' | 'proyecciones'
-export type Lens = 'geografia' | 'fisico' | 'oceano' | 'satelite' | 'noche' | 'historia'
+export type Lens = 'geografia' | 'fisico' | 'oceano' | 'satelite' | 'noche' | 'historia' | 'geologia'
 
 export type Panel =
   | { kind: 'country'; id: string; tab?: 'resumen' | 'provincias' | 'historia'; provinceKey?: string }
@@ -18,6 +19,8 @@ export type Panel =
       concept?: string // concepto del glosario, si ya se sabe
       lngLat: [number, number]
       depth?: boolean // mostrar altura o profundidad del punto
+      facts?: { label: string; icon: string; value: string }[] // datos que ya vienen con el punto (un sismo, un volcán)
+      link?: { href: string; label: string } // fuente del dato
     }
   | { kind: 'historic'; name: string; nameEs?: string; year: number; lngLat: [number, number]; modernId?: string; partOf?: string }
   | { kind: 'curiosity'; curiosity: Curiosity }
@@ -36,6 +39,7 @@ interface State {
   globe: boolean
   terrain3d: boolean
   oceanLayer: string | null // capa de la NASA prendida en el lente Océano
+  quakeFeed: string // período de sismos del lente Geología
   histYear: number
   panel: Panel | null
   settings: Settings
@@ -47,6 +51,7 @@ interface State {
   setGlobe: (globe: boolean) => void
   setTerrain3d: (on: boolean) => void
   setOceanLayer: (id: string | null) => void
+  setQuakeFeed: (id: string) => void
   setHistYear: (year: number) => void
   openPanel: (panel: Panel | null) => void
   setSettings: (s: Partial<Settings>) => void
@@ -82,6 +87,7 @@ export const useStore = create<State>()(
       globe: true,
       terrain3d: false,
       oceanLayer: 'sst',
+      quakeFeed: DEFAULT_QUAKE_FEED,
       histYear: 1500,
       panel: null,
       settings: { sfx: true, ambient: false, theme: 'sistema' },
@@ -96,6 +102,7 @@ export const useStore = create<State>()(
       setGlobe: (globe) => set({ globe }),
       setTerrain3d: (terrain3d) => set({ terrain3d }),
       setOceanLayer: (oceanLayer) => set({ oceanLayer }),
+      setQuakeFeed: (quakeFeed) => set({ quakeFeed }),
       setHistYear: (histYear) => set({ histYear }),
       // Quien ya abrió un país (por ejemplo, buscándolo mientras cargaba el mundo) no necesita la bienvenida:
       // si no, le saltaba encima del país que estaba mirando.

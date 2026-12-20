@@ -10,12 +10,14 @@ import { fmtInt } from '../../lib/text'
 import { InfoPanel } from './InfoPanel'
 import { HistoryBar } from './HistoryBar'
 import { OceanBar } from './OceanBar'
+import { GeoBar, quakePanel } from './GeoBar'
 import { PIN_EVENT } from './Timeline'
 
 const LENSES: { id: Lens; label: string; icon: string; color: string; hint: string }[] = [
   { id: 'geografia', label: 'Geografía', icon: '🗺️', color: '#38bdf8', hint: 'Países, provincias y ciudades. Tocá un país.' },
   { id: 'fisico', label: 'Físico', icon: '⛰️', color: '#f59e0b', hint: 'Colores por altura, ríos, cordilleras y desiertos.' },
   { id: 'oceano', label: 'Océano', icon: '🌊', color: '#22d3ee', hint: 'Profundidad y datos de la NASA del mar.' },
+  { id: 'geologia', label: 'Geología', icon: '🌋', color: '#fb7185', hint: 'Placas, volcanes y los sismos de los últimos días.' },
   { id: 'satelite', label: 'Satélite', icon: '🛰️', color: '#a3e635', hint: 'La Tierra como se ve desde arriba.' },
   { id: 'noche', label: 'Noche', icon: '🌃', color: '#fbbf24', hint: 'Luces de las ciudades y dónde es de día ahora.' },
   { id: 'historia', label: 'Historia', icon: '📜', color: '#fb7185', hint: 'Fronteras del pasado y líneas de tiempo.' },
@@ -57,6 +59,41 @@ export function ExploreView() {
             const p = h.properties as Record<string, string>
             st.openPanel({ kind: 'historic', name: p.NAME, nameEs: p.nameEs, partOf: p.PARTOF, year: st.histYear, lngLat, modernId: modern?.properties.id })
           } else if (modern) st.openPanel({ kind: 'country', id: modern.properties.id, tab: 'historia' })
+          return
+        }
+
+        if (st.lens === 'geologia') {
+          const hit = queryBox(e.point, ['quakes', 'volcanoes'], 8)[0] ?? queryBox(e.point, ['plates'], 6)[0]
+          const p = (hit?.properties ?? {}) as Record<string, string | number | boolean | undefined>
+          const coord: [number, number] = hit?.geometry.type === 'Point' ? (hit.geometry.coordinates as [number, number]) : lngLat
+          void pulseAt(coord)
+          if (hit?.layer.id === 'quakes') {
+            st.openPanel(quakePanel({ mag: Number(p.mag), time: Number(p.time), depth: Number(p.depth), tsunami: !!p.tsunami, url: p.url as string | undefined }, coord))
+            return
+          }
+          if (hit?.layer.id === 'volcanoes') {
+            st.openPanel({
+              kind: 'feature',
+              title: String(p.name),
+              subtitle: String(p.type),
+              qid: p.qid as string,
+              wikiTitle: (p.article as string | undefined) ?? String(p.name),
+              concept: 'volcan',
+              lngLat: coord,
+              depth: true,
+            })
+            return
+          }
+          if (hit?.layer.id === 'plates') {
+            st.openPanel({ kind: 'concept', id: p.subduction ? 'subduccion' : 'placa' })
+            return
+          }
+          st.openPanel({
+            kind: 'feature',
+            title: modern ? `Un punto de ${modern.properties.name}` : 'Un punto del océano',
+            lngLat,
+            depth: true,
+          })
           return
         }
 
@@ -184,6 +221,7 @@ export function ExploreView() {
       {(lens === 'fisico' || lens === 'oceano') && <ReliefLegend lens={lens} />}
       {lens === 'historia' && <HistoryBar />}
       {lens === 'oceano' && <OceanBar />}
+      {lens === 'geologia' && <GeoBar />}
       <InfoPanel />
     </>
   )

@@ -4,10 +4,11 @@ Geografía para curiosos: un globo 3D para explorar, juegos para poner a prueba 
 
 ## Qué tiene
 
-- **Explorar**: globo 3D (o mapa plano) con seis lentes:
+- **Explorar**: globo 3D (o mapa plano) con siete lentes:
   - **Geografía**: países, provincias y ciudades. Tocá un país y aparece su ficha (capital, población, idiomas, vecinos, punto más alto, curiosidades), sus divisiones internas con capitales y su línea de tiempo.
   - **Físico**: colores por altura, relieve 3D, ríos, cordilleras, desiertos, cabos y cumbres. Tocá cualquier punto y te dice la altura.
   - **Océano**: profundidad del fondo, fosas y dorsales, y capas reales de la NASA (temperatura del mar, corrientes, clorofila, hielo) con la fecha del dato.
+  - **Geología**: los sismos reales del último día, la última semana o el último mes (tamaño por magnitud, color por profundidad), los límites de las placas (dónde una se hunde bajo otra) y los volcanes conocidos. Tocá un sismo y te dice cuándo fue, qué tan fuerte y qué tan hondo.
   - **Satélite**, **Noche** (luces de las ciudades y dónde es de día ahora mismo) e **Historia** (fronteras del mundo desde el 3000 a. C., con lo que venía pasando en cada época).
   - **¿Sabías que…?**: curiosidades armadas con datos (capitales más altas, vecinos sorprendentes, países doblemente sin mar, ríos más largos…).
 - **Jugar**: ¿Dónde queda?, Capitales, Banderas, Provincias y capitales (de cualquier país), Ríos y ciudades, ¿Qué es esto? (accidentes geográficos vistos desde el satélite), Mares y estrechos, y ¿Cuándo pasó? Se responde tocando el mapa, eligiendo o escribiendo (perdona tildes y errores chicos).
@@ -25,6 +26,8 @@ Geografía para curiosos: un globo 3D para explorar, juegos para poner a prueba 
 | Relieve y profundidad | AWS Terrain Tiles (Mapzen) | Varias abiertas |
 | Satélite | Esri World Imagery | Uso con atribución |
 | Luces nocturnas y datos del océano | [NASA GIBS](https://www.earthdata.nasa.gov/gibs) | Libre |
+| Sismos | [USGS Earthquake Hazards](https://earthquake.usgs.gov/earthquakes/feed/) | Dominio público |
+| Límites de placas | Bird (2003), PB2002, vía [fraxen/tectonicplates](https://github.com/fraxen/tectonicplates) | ODC-By |
 | Provincias y estados | [geoBoundaries](https://www.geoboundaries.org) | CC BY |
 | Fronteras históricas | [historical-basemaps](https://github.com/aourednik/historical-basemaps) | GPL-3.0 |
 | Banderas | [flagcdn](https://flagcdn.com) | Dominio público |

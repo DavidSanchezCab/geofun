@@ -14,7 +14,7 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import type { FeatureCollection, GeoJSON } from 'geojson'
-import { buildStyle, EMPTY, lensVisibility, LOW_ZOOM, lowZoomBackground, RELIEF_OCEAN, RELIEF_PHYSICAL, skyFor, WATER } from './style'
+import { buildStyle, EMPTY, lensVisibility, LOW_ZOOM, lowZoomBackground, RELIEF_GEO, RELIEF_OCEAN, RELIEF_PHYSICAL, skyFor, WATER } from './style'
 import type { Lens } from '../store'
 import type { Theme } from '../lib/theme'
 import { play } from '../lib/sound'
@@ -23,6 +23,8 @@ import { cachedJson, DAY } from '../lib/cache'
 import { loadCountries, NE, type CountryIndex } from '../lib/geo'
 import { gibsTiles, OCEAN_LAYERS } from '../data/ocean'
 import { latestDate, oceanFeatures } from '../lib/ocean'
+import { plateBoundaries, quakes, volcanoes } from '../lib/geology'
+import { DEFAULT_QUAKE_FEED } from '../data/geology'
 
 setWorkerUrl(workerUrl)
 
@@ -31,7 +33,7 @@ let style: StyleSpecification
 let resolveReady: (m: MLMap) => void
 const ready = new Promise<MLMap>((r) => (resolveReady = r))
 
-const state = { lens: 'geografia' as Lens, labels: true, lean: false, oceanLayer: null as string | null, spinning: true, interacted: false }
+const state = { lens: 'geografia' as Lens, labels: true, lean: false, oceanLayer: null as string | null, quakeFeed: DEFAULT_QUAKE_FEED, spinning: true, interacted: false }
 
 export const mapReady = () => ready
 export const getMap = () => map
@@ -131,6 +133,38 @@ async function loadOceanData() {
   }
 }
 
+// Geología: placas y volcanes se bajan una vez; los sismos, cada vez que se entra al lente o se cambia
+// el período (la caché los guarda 5 minutos, así que volver enseguida no vuelve a bajar nada).
+let geologyLoaded = false
+async function loadGeologyData() {
+  void loadQuakes()
+  if (geologyLoaded) return
+  geologyLoaded = true
+  // Cada capa aparece apenas llega: los volcanes (Wikidata) pueden tardar bastante más que el resto.
+  const results = await Promise.allSettled([
+    plateBoundaries().then((fc) => setData('plates', fc)),
+    volcanoes().then((fc) => setData('volcanoes', fc)),
+  ])
+  if (results.some((r) => r.status === 'rejected')) geologyLoaded = false
+}
+
+async function loadQuakes() {
+  const feed = state.quakeFeed
+  try {
+    const fc = await quakes(feed)
+    if (state.quakeFeed === feed) setData('quakes', fc)
+  } catch {
+    // Sin conexión con el USGS: el mapa sigue con placas y volcanes.
+  }
+}
+
+/** Período de sismos del lente Geología (último día, semana o mes). */
+export function setQuakeFeed(id: string) {
+  if (state.quakeFeed === id) return
+  state.quakeFeed = id
+  if (state.lens === 'geologia') void loadQuakes()
+}
+
 let physicalLoaded = false
 async function loadPhysicalData() {
   if (physicalLoaded) return
@@ -194,6 +228,7 @@ const BACKGROUND: Record<Lens, string | ExpressionSpecification> = {
   geografia: lowZoomBackground('geografia'),
   fisico: '#5c9e5a',
   oceano: '#0b2a5a',
+  geologia: '#0b1324',
   satelite: '#0b1220',
   noche: '#02040c',
   historia: lowZoomBackground('historia'),
@@ -204,13 +239,14 @@ export async function setLens(lens: Lens) {
   state.lens = lens
   m.setGlobalStateProperty('lens', lens)
   m.setPaintProperty('water', 'fill-color', lens === 'historia' ? WATER.historia : WATER.geografia)
-  m.setPaintProperty('relief', 'color-relief-color', lens === 'oceano' ? RELIEF_OCEAN : RELIEF_PHYSICAL)
+  m.setPaintProperty('relief', 'color-relief-color', lens === 'oceano' ? RELIEF_OCEAN : lens === 'geologia' ? RELIEF_GEO : RELIEF_PHYSICAL)
   m.setPaintProperty('hillshade', 'hillshade-exaggeration', lens === 'geografia' ? 0.28 : lens === 'oceano' ? 0.6 : 0.5)
   m.setPaintProperty('hillshade', 'hillshade-shadow-color', lens === 'geografia' ? '#4b5563' : '#1b2433')
   m.setPaintProperty('hillshade', 'hillshade-highlight-color', lens === 'fisico' ? 'rgba(255,255,255,0.35)' : '#ffffff')
   m.setLayerZoomRange('hillshade', shadeMinZoom(lens), 24)
   if (lens === 'fisico') void loadPhysicalData()
   if (lens === 'oceano') void loadOceanData()
+  if (lens === 'geologia') void loadGeologyData()
   applyVisibility()
   void applyOceanLayer()
   if (lens !== 'fisico' && lens !== 'satelite') setTerrain3d(false)

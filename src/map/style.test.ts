@@ -8,6 +8,9 @@ describe('lentes del mapa', () => {
     expect(lensVisibility(style, 'geografia', { labels: true }).sat).toBe(false)
     expect(lensVisibility(style, 'fisico', { labels: true }).relief).toBe(true)
     expect(lensVisibility(style, 'historia', { labels: true })['hist-fill']).toBe(true)
+    const geo = lensVisibility(style, 'geologia', { labels: true })
+    for (const id of ['relief', 'plates', 'volcanoes', 'quakes']) expect(geo[id], id).toBe(true)
+    expect(lensVisibility(style, 'geografia', { labels: true }).quakes).toBe(false)
   })
   it('sin nombres (modo juego) se apagan todas las etiquetas', () => {
     const vis = lensVisibility(style, 'geografia', { labels: false })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import { createMap, getMap, mapReady, onHoverName, setGlobe, setLens, setOceanLayer, setTerrain3d, showSun } from './core'
+import { createMap, getMap, mapReady, onHoverName, setGlobe, setLens, setOceanLayer, setQuakeFeed, setTerrain3d, showSun } from './core'
 import { startOceanAmbient, stopAmbient } from '../lib/sound'
 
 /** El mapa de fondo de toda la app: se crea una sola vez y se sincroniza con el estado. */
@@ -10,6 +10,7 @@ export function MapView({ hidden }: { hidden: boolean }) {
   const globe = useStore((s) => s.globe)
   const terrain3d = useStore((s) => s.terrain3d)
   const oceanLayer = useStore((s) => s.oceanLayer)
+  const quakeFeed = useStore((s) => s.quakeFeed)
   const ambient = useStore((s) => s.settings.ambient)
   const setMapReady = useStore((s) => s.setMapReady)
   const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null)
@@ -34,6 +35,7 @@ export function MapView({ hidden }: { hidden: boolean }) {
   useEffect(() => void setGlobe(globe), [globe])
   useEffect(() => void setTerrain3d(terrain3d && (lens === 'fisico' || lens === 'satelite')), [terrain3d, lens])
   useEffect(() => setOceanLayer(oceanLayer), [oceanLayer])
+  useEffect(() => setQuakeFeed(quakeFeed), [quakeFeed])
   useEffect(() => {
     if (ambient && lens === 'oceano' && !hidden) startOceanAmbient()
     else stopAmbient()

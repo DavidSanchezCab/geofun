@@ -2,7 +2,7 @@
 // escritos a mano: la definición y la imagen salen de Wikipedia, y los ejemplos (del mundo y de
 // Argentina) se buscan en Wikidata entre los lugares que son de ese tipo.
 
-export type LandformGroup = 'costa' | 'islas' | 'relieve' | 'agua' | 'oceano'
+export type LandformGroup = 'costa' | 'islas' | 'relieve' | 'agua' | 'oceano' | 'geologia'
 
 export interface Concept {
   id: string
@@ -18,6 +18,7 @@ export const GROUPS: Record<LandformGroup, { label: string; color: string }> = {
   relieve: { label: 'Relieve', color: '#f59e0b' },
   agua: { label: 'Aguas continentales', color: '#a78bfa' },
   oceano: { label: 'El océano por dentro', color: '#22d3ee' },
+  geologia: { label: 'La Tierra que se mueve', color: '#fb7185' },
 }
 
 export const CONCEPTS: Concept[] = [
@@ -68,6 +69,24 @@ export const CONCEPTS: Concept[] = [
   { id: 'fosa', wiki: 'Fosa oceánica', emoji: '🕳️', group: 'oceano', related: ['dorsal', 'llanura-abisal'] },
   { id: 'dorsal', wiki: 'Dorsal oceánica', emoji: '🧬', group: 'oceano', related: ['fosa', 'monte-submarino'] },
   { id: 'monte-submarino', wiki: 'Monte submarino', emoji: '🗻', group: 'oceano', related: ['dorsal', 'volcan'] },
+  { id: 'tectonica', wiki: 'Tectónica de placas', emoji: '🧩', group: 'geologia', related: ['placa', 'deriva'] },
+  { id: 'placa', wiki: 'Placa tectónica', emoji: '🪨', group: 'geologia', related: ['tectonica', 'subduccion'] },
+  { id: 'deriva', wiki: 'Deriva continental', emoji: '🚣', group: 'geologia', related: ['tectonica'] },
+  { id: 'subduccion', wiki: 'Subducción', emoji: '⤵️', group: 'geologia', related: ['borde-convergente', 'fosa'] },
+  { id: 'borde-convergente', wiki: 'Borde convergente', emoji: '➡️', group: 'geologia', related: ['borde-divergente', 'subduccion'] },
+  { id: 'borde-divergente', wiki: 'Borde divergente', emoji: '↔️', group: 'geologia', related: ['borde-convergente', 'rift', 'dorsal'] },
+  { id: 'falla-transformante', wiki: 'Falla transformante', emoji: '⇅', group: 'geologia', related: ['falla', 'borde-divergente'] },
+  { id: 'falla', wiki: 'Falla', emoji: '⚡', group: 'geologia', related: ['falla-transformante', 'terremoto'] },
+  { id: 'rift', wiki: 'Rift', emoji: '🪓', group: 'geologia', related: ['borde-divergente', 'valle'] },
+  { id: 'terremoto', wiki: 'Terremoto', emoji: '📳', group: 'geologia', related: ['tsunami', 'falla'] },
+  { id: 'hipocentro', wiki: 'Hipocentro', emoji: '🎯', group: 'geologia', related: ['epicentro'] },
+  { id: 'epicentro', wiki: 'Epicentro', emoji: '📍', group: 'geologia', related: ['hipocentro'] },
+  { id: 'magnitud', wiki: 'Escala sismológica de magnitud de momento', emoji: '📏', group: 'geologia', related: ['terremoto'] },
+  { id: 'tsunami', wiki: 'Tsunami', emoji: '🌊', group: 'geologia', related: ['terremoto', 'marea'] },
+  { id: 'cinturon-fuego', wiki: 'Cinturón de fuego del Pacífico', emoji: '🔥', group: 'geologia', related: ['subduccion', 'volcan'] },
+  { id: 'punto-caliente', wiki: 'Punto caliente (geología)', emoji: '♨️', group: 'geologia', related: ['volcan', 'placa'] },
+  { id: 'caldera', wiki: 'Caldera volcánica', emoji: '🥣', group: 'geologia', related: ['volcan'] },
+  { id: 'geiser', wiki: 'Géiser', emoji: '⛲', group: 'geologia', related: ['punto-caliente'] },
 ]
 
 export const CONCEPT_BY_ID = new Map(CONCEPTS.map((c) => [c.id, c]))

@@ -58,9 +58,18 @@ export function FeaturePanel({ panel }: { panel: FeatureState }) {
             {loadingElev ? '…' : elevation === null || elevation === undefined ? 'Sin dato' : `${fmtInt(Math.abs(elevation))} m`}
           </Fact>
         )}
+        {panel.facts?.map((f) => (
+          <Fact key={f.label} label={f.label} icon={f.icon}>{f.value}</Fact>
+        ))}
         {country && <Fact label="País" icon="🗺️">{country.properties.name}</Fact>}
         <Fact label="Coordenadas" icon="📍">{fmtCoord(panel.lngLat)}</Fact>
       </div>
+
+      {panel.link && (
+        <a href={panel.link.href} target="_blank" rel="noreferrer" className="btn-ghost inline-flex text-sm">
+          {panel.link.label} ↗
+        </a>
+      )}
 
       {wikiTitle && <WikiCard title={wikiTitle} compact />}
 
