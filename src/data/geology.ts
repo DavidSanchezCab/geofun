@@ -18,7 +18,7 @@ export const QUAKE_FEEDS: QuakeFeed[] = [
 export const DEFAULT_QUAKE_FEED = 'semana'
 
 /** Límites de placas de Bird (2003), "PB2002", en GeoJSON. */
-export const PLATE_BOUNDARIES_URL = 'https://raw.githubusercontent.com/fraxen/tectonicplates/master/GeoJSON/PB2002_boundaries.json'
+export const PLATE_BOUNDARIES_URL = 'https://cdn.jsdelivr.net/gh/fraxen/tectonicplates@339b0c56563c118307b1f4542703047f5f698fae/GeoJSON/PB2002_boundaries.json'
 
 /**
  * Tipos de volcán de Wikidata que se muestran (los más usados). Se listan en vez de pedir todas las
