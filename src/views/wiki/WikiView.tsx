@@ -46,22 +46,34 @@ export default function WikiView() {
 function WikiSearch() {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<SearchHit[]>([])
+  /** Cómo terminó la última búsqueda sin resultados. Mientras se busca no se dice nada. */
+  const [outcome, setOutcome] = useState<'vacio' | 'sin-red' | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    setOutcome(null)
     if (q.trim().length < 2) {
       setHits([])
       return
     }
     let alive = true
     const t = setTimeout(async () => {
-      let r = await searchTitles(q, 8)
-      if (!r.length) r = await searchFullText(q, 8)
-      if (alive) setHits(r)
+      try {
+        let r = await searchTitles(q, 8)
+        if (!r.length) r = await searchFullText(q, 8)
+        if (!alive) return
+        setHits(r)
+        if (!r.length) setOutcome('vacio')
+      } catch {
+        if (!alive) return
+        setHits([])
+        setOutcome('sin-red')
+      }
     }, 220)
     return () => {
       alive = false
       clearTimeout(t)
     }
-  }, [q])
+  }, [q, attempt])
   return (
     <div className="relative">
       <h1 className="mb-3 font-display text-4xl font-bold text-white md:text-5xl">
@@ -101,6 +113,15 @@ function WikiSearch() {
             </li>
           ))}
         </ul>
+      )}
+      {outcome && (
+        <div className="glass absolute z-20 mt-2 w-full rounded-2xl p-3">
+          {outcome === 'vacio' ? (
+            <p className="text-sm text-slate-300" role="status">No encontré nada para «{q.trim()}».</p>
+          ) : (
+            <WikiOffline onRetry={() => setAttempt((n) => n + 1)} />
+          )}
+        </div>
       )}
     </div>
   )
