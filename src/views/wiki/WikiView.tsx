@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { navigate, useStore } from '../../store'
-import { ErrorNote, Fact, SectionTitle, Spinner, useAsync } from '../../components/ui'
+import { ErrorNote, Fact, SectionTitle, Spinner, useAsync, WikiOffline } from '../../components/ui'
 import { CONCEPTS, GROUPS, type LandformGroup } from '../../data/landforms'
 import { ConceptDetail } from './ConceptDetail'
 import { geosearch, intro, onThisDay, pageImage, pageUrl, searchFullText, searchTitles, sectionParagraphs, sections, summary, type SearchHit } from '../../lib/wiki'
@@ -149,7 +149,7 @@ function WikiHome() {
 }
 
 function Today() {
-  const { data, loading } = useAsync(() => onThisDay(), [])
+  const { data, loading, error, retry } = useAsync(() => onThisDay(), [])
   const [n, setN] = useState(6)
   const today = new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })
   const items = (data ?? []).slice().sort((a, b) => b.pages.length - a.pages.length).slice(0, n).sort((a, b) => b.year - a.year)
@@ -158,6 +158,7 @@ function Today() {
       <h2 className="font-display text-2xl font-bold text-white">📅 Un {today} como hoy</h2>
       <p className="text-xs text-slate-400">De la portada de Wikipedia en español.</p>
       {loading && <Spinner />}
+      {error && <div className="mt-3"><WikiOffline onRetry={retry} /></div>}
       <ol className="mt-3 space-y-2">
         {items.map((e, i) => {
           const page = e.pages[0]
@@ -240,7 +241,7 @@ function fmtFact(f: WdFact): string {
 function Article({ title }: { title: string }) {
   const setLens = useStore((s) => s.setLens)
   const openPanel = useStore((s) => s.openPanel)
-  const { data: sum, loading } = useAsync(() => summary(title), [title])
+  const { data: sum, loading, error, retry } = useAsync(() => summary(title), [title])
   const { data: text } = useAsync(() => intro(sum?.title ?? title), [sum?.title])
   const qid = sum?.wikibase_item
   const { data: wd } = useAsync(() => (qid ? entityFacts(qid) : Promise.resolve(null)), [qid])
@@ -251,6 +252,7 @@ function Article({ title }: { title: string }) {
   const [openSec, setOpenSec] = useState<string | null>(null)
 
   if (loading) return <Spinner label="Abriendo el artículo…" />
+  if (error) return <WikiOffline onRetry={retry} />
   if (!sum) return <ErrorNote text={`No encontré «${title}» en Wikipedia.`} />
   const img = pageImage(sum)
   const content = (secs ?? []).filter((s) => s.level === '2' && !/v[eé]ase|referencias|notas|bibliograf|enlaces|fuentes/i.test(s.line))
@@ -346,8 +348,9 @@ function Article({ title }: { title: string }) {
 }
 
 function SectionText({ title, index }: { title: string; index: string }) {
-  const { data, loading } = useAsync(() => sectionParagraphs(title, index, 6), [title, index])
+  const { data, loading, error, retry } = useAsync(() => sectionParagraphs(title, index, 6), [title, index])
   if (loading) return <Spinner />
+  if (error) return <div className="mt-3"><WikiOffline onRetry={retry} /></div>
   return (
     <div className="mt-3 rounded-2xl bg-white/[0.04] p-4 animate-fade-up">
       {(data ?? []).map((p, i) => (

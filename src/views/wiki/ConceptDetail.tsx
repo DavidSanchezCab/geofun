@@ -13,7 +13,7 @@ import { accentText } from '../../lib/theme'
 export function ConceptDetail({ id, compact = false }: { id: string; compact?: boolean }) {
   const concept = CONCEPT_BY_ID.get(id)
   const openPanel = useStore((s) => s.openPanel)
-  const { data: qid } = useAsync(async () => (await conceptQids()).get(id) ?? null, [id])
+  const { data: qid, loading: loadingQid, error: qidError } = useAsync(async () => (await conceptQids()).get(id) ?? null, [id])
   const { data: famous, loading, error } = useAsync(() => (qid ? examplesOf(qid, { limit: compact ? 4 : 8 }) : Promise.resolve([])), [qid])
   const { data: home } = useAsync(() => homeCountry(), [])
   const { data: local } = useAsync(
@@ -53,9 +53,9 @@ export function ConceptDetail({ id, compact = false }: { id: string; compact?: b
 
       <div>
         <SectionTitle emoji="🌍">Ejemplos famosos</SectionTitle>
-        {loading && <Spinner label="Buscando ejemplos en Wikidata…" />}
-        {error && <ErrorNote />}
-        {famous && famous.length === 0 && !loading && <p className="text-sm text-slate-400">Wikidata no tiene ejemplos con ubicación para este concepto.</p>}
+        {(loading || loadingQid) && <Spinner label="Buscando ejemplos en Wikidata…" />}
+        {(error || qidError) && <ErrorNote />}
+        {famous && famous.length === 0 && !loading && !loadingQid && !qidError && <p className="text-sm text-slate-400">Wikidata no tiene ejemplos con ubicación para este concepto.</p>}
         <Examples items={famous ?? []} />
       </div>
 
@@ -71,14 +71,14 @@ export function ConceptDetail({ id, compact = false }: { id: string; compact?: b
 
 function Related({ id, onOpen }: { id: string; onOpen: () => void }) {
   const c = CONCEPT_BY_ID.get(id)
-  const { data } = useAsync(() => (c ? summary(c.wiki) : Promise.resolve(null)), [id])
+  const { data, error } = useAsync(() => (c ? summary(c.wiki) : Promise.resolve(null)), [id])
   if (!c) return null
   return (
     <button onClick={onOpen} className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-left hover:bg-white/[0.08]">
       <p className="text-sm font-bold text-white">
         {c.emoji} {c.wiki.replace(/\s*\(.*\)/, '')}
       </p>
-      <p className="mt-1 text-xs leading-relaxed text-slate-300">{data ? firstSentences(data.extract, 200) : '…'}</p>
+      <p className="mt-1 text-xs leading-relaxed text-slate-300">{data ? firstSentences(data.extract, 200) : error ? 'No pude conectarme a Wikipedia.' : '…'}</p>
     </button>
   )
 }

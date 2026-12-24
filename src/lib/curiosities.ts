@@ -292,7 +292,8 @@ const seenKeys = new Set<string>()
 /** Una curiosidad al azar (evita repetir las ya vistas en la sesión). Prueba de a tres fuentes a la vez
  * y se queda con la primera que responda, así una consulta lenta no frena todo. */
 export async function randomCuriosity(): Promise<Curiosity | null> {
-  const idx = await loadCountries()
+  const idx = await loadCountries().catch(() => null)
+  if (!idx) return null
   const order = shuffle(GENERATORS)
   for (let i = 0; i < order.length; i += 3) {
     const batch = order.slice(i, i + 3).map(async (gen) => {

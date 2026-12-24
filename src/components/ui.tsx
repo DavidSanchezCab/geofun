@@ -1,11 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { play } from '../lib/sound'
 import { firstSentences } from '../lib/text'
 import { pageUrl, summary, type WikiSummary } from '../lib/wiki'
 import { navigate, useStore } from '../store'
 
-/** Carga asíncrona simple con estado de carga y error. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | undefined; loading: boolean; error: string | null } {
+/** Carga asíncrona simple con estado de carga y error. `retry` vuelve a pedir lo mismo.
+ * Mientras carga lo nuevo conserva lo anterior, para que las barras del mapa (años, sismos) no parpadeen. Un
+ * componente que muestra una cosa por vez (un artículo, un país) tiene que llevar `key` con lo que la identifica:
+ * si no, se ve lo de la anterior con el nombre de la nueva. */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | undefined; loading: boolean; error: string | null; retry: () => void } {
+  const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ data: T | undefined; loading: boolean; error: string | null }>({ data: undefined, loading: true, error: null })
   useEffect(() => {
     let alive = true
@@ -17,8 +21,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | 
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
-  return state
+  }, [...deps, attempt])
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return { ...state, retry }
 }
 
 export function Spinner({ label = 'Cargando…' }: { label?: string }) {
@@ -35,6 +40,18 @@ export function Spinner({ label = 'Cargando…' }: { label?: string }) {
 
 export function ErrorNote({ text = 'No se pudo cargar. Revisá la conexión y probá de nuevo.' }: { text?: string }) {
   return <p className="rounded-xl bg-coral/10 border border-coral/30 px-3 py-2 text-sm text-coral">{text}</p>
+}
+
+/** No se le pudo preguntar a Wikipedia, que no es lo mismo que «no existe». */
+export function WikiOffline({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-coral">
+      <span>No pude conectarme a Wikipedia. Revisá la conexión y probá de nuevo.</span>
+      <button className="btn-ghost" onClick={onRetry}>
+        Reintentar
+      </button>
+    </div>
+  )
 }
 
 export function SidePanel({ children, onClose, accent = '#38bdf8' }: { children: ReactNode; onClose: () => void; accent?: string }) {
@@ -114,12 +131,13 @@ export function WikiCard({
   showImage?: boolean
   onLoaded?: (s: WikiSummary | null) => void
 }) {
-  const { data, loading } = useAsync(() => summary(title, lang), [title, lang])
+  const { data, loading, error, retry } = useAsync(() => summary(title, lang), [title, lang])
   useEffect(() => {
     if (!loading) onLoaded?.(data ?? null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, data])
   if (loading) return <Spinner label="Buscando en Wikipedia…" />
+  if (error) return <WikiOffline onRetry={retry} />
   if (!data) return <p className="text-sm text-slate-400">No encontré un artículo de Wikipedia para «{title}».</p>
   const img = data.thumbnail?.source
   return (

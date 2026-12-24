@@ -1,7 +1,21 @@
 // Wikipedia en español: resúmenes, búsqueda, secciones, artículos cercanos y "un día como hoy".
-import { cachedJson, DAY, HOUR } from './cache'
+// Todas contestan null o una lista vacía si Wikipedia dice que no hay nada, y fallan (la promesa rechaza)
+// si no se le pudo preguntar: sin red, sin respuesta a tiempo, demasiados pedidos (429) o servicio caído.
+import { cachedJson, DAY, HOUR, HttpError } from './cache'
 
 const ES = 'https://es.wikipedia.org'
+
+/** Respuestas que quieren decir «eso no existe» (o el título no puede ser de un artículo). */
+const NOT_FOUND = [400, 404, 410, 414]
+
+async function ask<T>(url: string, ttl: number): Promise<T | null> {
+  try {
+    return await cachedJson<T>(url, { ttl })
+  } catch (err) {
+    if (err instanceof HttpError && NOT_FOUND.includes(err.status)) return null
+    throw err
+  }
+}
 
 export interface WikiSummary {
   title: string
@@ -22,12 +36,8 @@ export function pageUrl(title: string, lang = 'es'): string {
 
 export async function summary(title: string, lang = 'es'): Promise<WikiSummary | null> {
   const url = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}?redirect=true`
-  try {
-    const data = await cachedJson<WikiSummary>(url, { ttl: 7 * DAY })
-    return data?.extract !== undefined ? data : null
-  } catch {
-    return null
-  }
+  const data = await ask<WikiSummary>(url, 7 * DAY)
+  return data?.extract !== undefined ? data : null
 }
 
 export interface SearchHit {
@@ -40,41 +50,28 @@ export async function searchTitles(q: string, limit = 8): Promise<SearchHit[]> {
   if (!q.trim()) return []
   const url = `${ES}/w/rest.php/v1/search/title?q=${encodeURIComponent(q)}&limit=${limit}`
   type R = { pages: { title: string; description?: string | null; thumbnail?: { url: string } | null }[] }
-  try {
-    const data = await cachedJson<R>(url, { ttl: DAY })
-    return data.pages.map((p) => ({
-      title: p.title,
-      description: p.description ?? undefined,
-      thumbnail: p.thumbnail?.url ? (p.thumbnail.url.startsWith('//') ? `https:${p.thumbnail.url}` : p.thumbnail.url) : undefined,
-    }))
-  } catch {
-    return []
-  }
+  const data = await ask<R>(url, DAY)
+  return (data?.pages ?? []).map((p) => ({
+    title: p.title,
+    description: p.description ?? undefined,
+    thumbnail: p.thumbnail?.url ? (p.thumbnail.url.startsWith('//') ? `https:${p.thumbnail.url}` : p.thumbnail.url) : undefined,
+  }))
 }
 
 /** Búsqueda de texto completo (cuando el título exacto no aparece). */
 export async function searchFullText(q: string, limit = 8): Promise<SearchHit[]> {
   const url = `${ES}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=${limit}&format=json&origin=*`
-  type R = { query: { search: { title: string; snippet: string }[] } }
-  try {
-    const data = await cachedJson<R>(url, { ttl: DAY })
-    return data.query.search.map((s) => ({ title: s.title, description: s.snippet.replace(/<[^>]+>/g, '') }))
-  } catch {
-    return []
-  }
+  type R = { query?: { search: { title: string; snippet: string }[] } }
+  const data = await ask<R>(url, DAY)
+  return (data?.query?.search ?? []).map((s) => ({ title: s.title, description: s.snippet.replace(/<[^>]+>/g, '') }))
 }
 
 /** Introducción completa en texto plano (varios párrafos). */
 export async function intro(title: string): Promise<string | null> {
   const url = `${ES}/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&titles=${encodeURIComponent(title)}&format=json&origin=*`
-  type R = { query: { pages: Record<string, { extract?: string; missing?: string }> } }
-  try {
-    const data = await cachedJson<R>(url, { ttl: 7 * DAY })
-    const page = Object.values(data.query.pages)[0]
-    return page?.extract ?? null
-  } catch {
-    return null
-  }
+  type R = { query?: { pages: Record<string, { extract?: string; missing?: string }> } }
+  const data = await ask<R>(url, 7 * DAY)
+  return Object.values(data?.query?.pages ?? {})[0]?.extract ?? null
 }
 
 export interface WikiSection {
@@ -87,31 +84,23 @@ export interface WikiSection {
 export async function sections(title: string): Promise<WikiSection[]> {
   const url = `${ES}/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=sections&redirects=1&format=json&origin=*`
   type R = { parse?: { sections: WikiSection[] } }
-  try {
-    const data = await cachedJson<R>(url, { ttl: 7 * DAY })
-    return (data.parse?.sections ?? []).map((s) => ({ ...s, line: s.line.replace(/<[^>]+>/g, '') }))
-  } catch {
-    return []
-  }
+  const data = await ask<R>(url, 7 * DAY)
+  return (data?.parse?.sections ?? []).map((s) => ({ ...s, line: s.line.replace(/<[^>]+>/g, '') }))
 }
 
 /** Párrafos de una sección, ya sin HTML ni llamadas a notas. */
 export async function sectionParagraphs(title: string, index: string, max = 4): Promise<string[]> {
   const url = `${ES}/w/api.php?action=parse&page=${encodeURIComponent(title)}&section=${index}&prop=text&redirects=1&disableeditsection=1&format=json&origin=*`
   type R = { parse?: { text: { '*': string } } }
-  try {
-    const data = await cachedJson<R>(url, { ttl: 7 * DAY })
-    const html = data.parse?.text['*']
-    if (!html) return []
-    const doc = new DOMParser().parseFromString(html, 'text/html')
-    doc.querySelectorAll('sup, .reference, .mw-ref, style, table, .noprint').forEach((n) => n.remove())
-    return Array.from(doc.querySelectorAll('p'))
-      .map((p) => (p.textContent ?? '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim())
-      .filter((t) => t.length > 40)
-      .slice(0, max)
-  } catch {
-    return []
-  }
+  const data = await ask<R>(url, 7 * DAY)
+  const html = data?.parse?.text['*']
+  if (!html) return []
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  doc.querySelectorAll('sup, .reference, .mw-ref, style, table, .noprint').forEach((n) => n.remove())
+  return Array.from(doc.querySelectorAll('p'))
+    .map((p) => (p.textContent ?? '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim())
+    .filter((t) => t.length > 40)
+    .slice(0, max)
 }
 
 export interface GeoHit {
@@ -125,12 +114,8 @@ export async function geosearch(lat: number, lon: number, radius = 10000, limit 
   const r = Math.min(10000, Math.max(10, Math.round(radius)))
   const url = `${ES}/w/api.php?action=query&list=geosearch&gscoord=${lat.toFixed(4)}|${lon.toFixed(4)}&gsradius=${r}&gslimit=${limit}&format=json&origin=*`
   type R = { query?: { geosearch: GeoHit[] } }
-  try {
-    const data = await cachedJson<R>(url, { ttl: 7 * DAY })
-    return data.query?.geosearch ?? []
-  } catch {
-    return []
-  }
+  const data = await ask<R>(url, 7 * DAY)
+  return data?.query?.geosearch ?? []
 }
 
 /** Saca las coordenadas que Wikipedia deja pegadas en el texto ("36°36′N 89°36′O / 36.600, -89.600"). */
@@ -152,18 +137,16 @@ export async function onThisDay(date = new Date()): Promise<OnThisDayEvent[]> {
   const mm = String(date.getMonth() + 1).padStart(2, '0')
   const dd = String(date.getDate()).padStart(2, '0')
   const url = `${ES}/api/rest_v1/feed/onthisday/events/${mm}/${dd}`
-  try {
-    const data = await cachedJson<{ events: OnThisDayEvent[] }>(url, { ttl: 12 * HOUR })
-    return (data.events ?? []).map((e) => ({ ...e, text: cleanInlineCoords(e.text) }))
-  } catch {
-    return []
-  }
+  const data = await ask<{ events: OnThisDayEvent[] }>(url, 12 * HOUR)
+  return (data?.events ?? []).map((e) => ({ ...e, text: cleanInlineCoords(e.text) }))
 }
 
-/** Traduce títulos de la Wikipedia en inglés a sus artículos en español (de a 50 por pedido). */
+/** Traduce títulos de la Wikipedia en inglés a sus artículos en español (de a 50 por pedido).
+ * Si falla algún pedido devuelve lo que haya; sólo falla si no consiguió nada. */
 export async function enToEsTitles(titles: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const unique = Array.from(new Set(titles.filter(Boolean)))
+  let failure: unknown
   for (let i = 0; i < unique.length; i += 50) {
     const chunk = unique.slice(i, i + 50)
     const url = `https://en.wikipedia.org/w/api.php?action=query&prop=langlinks&lllang=es&lllimit=max&redirects=1&titles=${encodeURIComponent(chunk.join('|'))}&format=json&origin=*`
@@ -175,8 +158,8 @@ export async function enToEsTitles(titles: string[]): Promise<Map<string, string
       }
     }
     try {
-      const data = await cachedJson<R>(url, { ttl: 30 * DAY })
-      const q = data.query
+      const data = await ask<R>(url, 30 * DAY)
+      const q = data?.query
       if (!q) continue
       const byTitle = new Map<string, string>()
       for (const p of Object.values(q.pages)) {
@@ -190,10 +173,11 @@ export async function enToEsTitles(titles: string[]): Promise<Map<string, string
         const es = byTitle.get(t)
         if (es) out.set(original, es)
       }
-    } catch {
-      // seguimos con lo que haya
+    } catch (err) {
+      failure = err // seguimos con lo que haya
     }
   }
+  if (failure && !out.size) throw failure
   return out
 }
 
@@ -208,9 +192,11 @@ export function pageImage(s: Pick<WikiSummary, 'thumbnail' | 'originalimage'>, w
   return s.thumbnail.source.replace(/\/\d+px-/, `/${width}px-`)
 }
 
+/** Miniaturas de varios artículos. Igual que `enToEsTitles`: con lo que haya, salvo que no consiga nada. */
 export async function thumbnails(titles: string[], size = 240): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   const unique = Array.from(new Set(titles.filter(Boolean)))
+  let failure: unknown
   for (let i = 0; i < unique.length; i += 50) {
     const chunk = unique.slice(i, i + 50)
     const url = `${ES}/w/api.php?action=query&prop=pageimages&piprop=thumbnail&pithumbsize=${size}&redirects=1&titles=${encodeURIComponent(chunk.join('|'))}&format=json&origin=*`
@@ -222,8 +208,8 @@ export async function thumbnails(titles: string[], size = 240): Promise<Map<stri
       }
     }
     try {
-      const data = await cachedJson<R>(url, { ttl: 30 * DAY })
-      const q = data.query
+      const data = await ask<R>(url, 30 * DAY)
+      const q = data?.query
       if (!q) continue
       const byTitle = new Map(Object.values(q.pages).map((p) => [p.title, p.thumbnail?.source]))
       for (const original of chunk) {
@@ -233,9 +219,10 @@ export async function thumbnails(titles: string[], size = 240): Promise<Map<stri
         const src = byTitle.get(t)
         if (src) out.set(original, src)
       }
-    } catch {
-      // sin miniaturas no pasa nada
+    } catch (err) {
+      failure = err
     }
   }
+  if (failure && !out.size) throw failure
   return out
 }
