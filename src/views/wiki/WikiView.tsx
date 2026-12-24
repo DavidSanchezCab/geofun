@@ -360,7 +360,7 @@ function Article({ title }: { title: string }) {
                   ))}
               </div>
             )}
-            {qid && <p className="pt-1 text-[10px] uppercase tracking-wide text-slate-500">Datos: Wikidata {qid}</p>}
+            {qid && <p className="pt-1 text-[10px] uppercase tracking-wide text-slate-400">Datos: Wikidata {qid}</p>}
           </aside>
         </div>
       </div>
