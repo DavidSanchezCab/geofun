@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ErrorNote, SectionTitle, Spinner, useAsync, WikiCard } from '../../components/ui'
+import { ErrorNote, SectionTitle, Spinner, useAsync, WikiCard, WikiOffline } from '../../components/ui'
 import { countryFacts, EVENT_TYPES, type HistEvent } from '../../lib/wikidata'
 import { timelineOf } from '../../lib/timeline'
 import { sectionParagraphs, sections } from '../../lib/wiki'
@@ -158,8 +158,9 @@ function Eras({ title }: { title: string }) {
 }
 
 function EraText({ title, index }: { title: string; index: string }) {
-  const { data, loading } = useAsync(() => sectionParagraphs(title, index, 2), [title, index])
+  const { data, loading, error, retry } = useAsync(() => sectionParagraphs(title, index, 2), [title, index])
   if (loading) return <Spinner />
+  if (error) return <div className="mt-3"><WikiOffline onRetry={retry} /></div>
   return (
     <div className="prose-geo mt-3 rounded-2xl bg-white/[0.04] p-3 text-sm animate-fade-up">
       {(data ?? []).map((p, i) => (

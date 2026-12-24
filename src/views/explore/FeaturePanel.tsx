@@ -1,5 +1,5 @@
 import { useStore, type Panel } from '../../store'
-import { Fact, SectionTitle, Spinner, useAsync, WikiCard } from '../../components/ui'
+import { Fact, SectionTitle, Spinner, useAsync, WikiCard, WikiOffline } from '../../components/ui'
 import { elevationAt } from '../../lib/elevation'
 import { conceptForTypes, itemTypes } from '../../lib/landforms'
 import { CONCEPT_BY_ID } from '../../data/landforms'
@@ -21,11 +21,11 @@ export function FeaturePanel({ panel }: { panel: FeatureState }) {
     [panel.concept, types],
   )
   const { data: country } = useAsync(async () => countryAt(await loadCountries(), lng, lat), [lng, lat])
-  const { data: wikiTitle } = useAsync(
+  const { data: wikiTitle, error: searchError, retry: retrySearch } = useAsync(
     async () => panel.wikiTitle ?? (panel.wikiSearch ? ((await searchFullText(panel.wikiSearch, 1))[0]?.title ?? null) : null),
     [panel.wikiTitle, panel.wikiSearch],
   )
-  const { data: nearby } = useAsync(() => (panel.wikiTitle || panel.wikiSearch ? Promise.resolve([]) : geosearch(lat, lng, 10000, 8)), [lng, lat, panel.wikiTitle])
+  const { data: nearby, loading: loadingNearby, error: nearbyError, retry: retryNearby } = useAsync(() => (panel.wikiTitle || panel.wikiSearch ? Promise.resolve([]) : geosearch(lat, lng, 10000, 8)), [lng, lat, panel.wikiTitle])
 
   return (
     <div className="space-y-4">
@@ -72,11 +72,13 @@ export function FeaturePanel({ panel }: { panel: FeatureState }) {
       )}
 
       {wikiTitle && <WikiCard title={wikiTitle} compact />}
+      {searchError && <WikiOffline onRetry={retrySearch} />}
 
       {!panel.wikiTitle && !panel.wikiSearch && (
         <div>
           <SectionTitle emoji="🧭">Qué hay cerca</SectionTitle>
-          {!nearby && <Spinner />}
+          {loadingNearby && <Spinner />}
+          {nearbyError && <WikiOffline onRetry={retryNearby} />}
           {nearby && nearby.length === 0 && <p className="text-sm text-slate-400">No hay artículos de Wikipedia ubicados a menos de 10 km de este punto.</p>}
           <ul className="space-y-1">
             {(nearby ?? []).map((n) => (

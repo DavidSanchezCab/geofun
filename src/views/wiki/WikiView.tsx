@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { navigate, useStore } from '../../store'
-import { ErrorNote, Fact, SectionTitle, Spinner, useAsync } from '../../components/ui'
+import { ErrorNote, Fact, SectionTitle, Spinner, useAsync, WikiOffline } from '../../components/ui'
 import { CONCEPTS, GROUPS, type LandformGroup } from '../../data/landforms'
 import { ConceptDetail } from './ConceptDetail'
 import { geosearch, intro, onThisDay, pageImage, pageUrl, searchFullText, searchTitles, sectionParagraphs, sections, summary, type SearchHit } from '../../lib/wiki'
@@ -32,10 +32,10 @@ export default function WikiView() {
                 <button className="mb-3 text-sm font-semibold text-mar hover:underline" onClick={() => navigate('wiki')}>
                   ← Volver
                 </button>
-                <ConceptDetail id={param.slice(GLOSARIO.length)} />
+                <ConceptDetail key={param} id={param.slice(GLOSARIO.length)} />
               </div>
             )}
-            {param && !param.startsWith(GLOSARIO) && <Article title={param} />}
+            {param && !param.startsWith(GLOSARIO) && <Article key={param} title={param} />}
           </div>
         </div>
       </div>
@@ -46,22 +46,34 @@ export default function WikiView() {
 function WikiSearch() {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<SearchHit[]>([])
+  /** Cómo terminó la última búsqueda sin resultados. Mientras se busca no se dice nada. */
+  const [outcome, setOutcome] = useState<'vacio' | 'sin-red' | null>(null)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    setOutcome(null)
     if (q.trim().length < 2) {
       setHits([])
       return
     }
     let alive = true
     const t = setTimeout(async () => {
-      let r = await searchTitles(q, 8)
-      if (!r.length) r = await searchFullText(q, 8)
-      if (alive) setHits(r)
+      try {
+        let r = await searchTitles(q, 8)
+        if (!r.length) r = await searchFullText(q, 8)
+        if (!alive) return
+        setHits(r)
+        if (!r.length) setOutcome('vacio')
+      } catch {
+        if (!alive) return
+        setHits([])
+        setOutcome('sin-red')
+      }
     }, 220)
     return () => {
       alive = false
       clearTimeout(t)
     }
-  }, [q])
+  }, [q, attempt])
   return (
     <div className="relative">
       <h1 className="mb-3 font-display text-4xl font-bold text-white md:text-5xl">
@@ -101,6 +113,15 @@ function WikiSearch() {
             </li>
           ))}
         </ul>
+      )}
+      {outcome && (
+        <div className="glass absolute z-20 mt-2 w-full rounded-2xl p-3">
+          {outcome === 'vacio' ? (
+            <p className="text-sm text-slate-300" role="status">No encontré nada para «{q.trim()}».</p>
+          ) : (
+            <WikiOffline onRetry={() => setAttempt((n) => n + 1)} />
+          )}
+        </div>
       )}
     </div>
   )
@@ -149,7 +170,7 @@ function WikiHome() {
 }
 
 function Today() {
-  const { data, loading } = useAsync(() => onThisDay(), [])
+  const { data, loading, error, retry } = useAsync(() => onThisDay(), [])
   const [n, setN] = useState(6)
   const today = new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long' })
   const items = (data ?? []).slice().sort((a, b) => b.pages.length - a.pages.length).slice(0, n).sort((a, b) => b.year - a.year)
@@ -158,6 +179,7 @@ function Today() {
       <h2 className="font-display text-2xl font-bold text-white">📅 Un {today} como hoy</h2>
       <p className="text-xs text-slate-400">De la portada de Wikipedia en español.</p>
       {loading && <Spinner />}
+      {error && <div className="mt-3"><WikiOffline onRetry={retry} /></div>}
       <ol className="mt-3 space-y-2">
         {items.map((e, i) => {
           const page = e.pages[0]
@@ -240,7 +262,7 @@ function fmtFact(f: WdFact): string {
 function Article({ title }: { title: string }) {
   const setLens = useStore((s) => s.setLens)
   const openPanel = useStore((s) => s.openPanel)
-  const { data: sum, loading } = useAsync(() => summary(title), [title])
+  const { data: sum, loading, error, retry } = useAsync(() => summary(title), [title])
   const { data: text } = useAsync(() => intro(sum?.title ?? title), [sum?.title])
   const qid = sum?.wikibase_item
   const { data: wd } = useAsync(() => (qid ? entityFacts(qid) : Promise.resolve(null)), [qid])
@@ -251,6 +273,7 @@ function Article({ title }: { title: string }) {
   const [openSec, setOpenSec] = useState<string | null>(null)
 
   if (loading) return <Spinner label="Abriendo el artículo…" />
+  if (error) return <WikiOffline onRetry={retry} />
   if (!sum) return <ErrorNote text={`No encontré «${title}» en Wikipedia.`} />
   const img = pageImage(sum)
   const content = (secs ?? []).filter((s) => s.level === '2' && !/v[eé]ase|referencias|notas|bibliograf|enlaces|fuentes/i.test(s.line))
@@ -337,7 +360,7 @@ function Article({ title }: { title: string }) {
                   ))}
               </div>
             )}
-            {qid && <p className="pt-1 text-[10px] uppercase tracking-wide text-slate-500">Datos: Wikidata {qid}</p>}
+            {qid && <p className="pt-1 text-[10px] uppercase tracking-wide text-slate-400">Datos: Wikidata {qid}</p>}
           </aside>
         </div>
       </div>
@@ -346,8 +369,9 @@ function Article({ title }: { title: string }) {
 }
 
 function SectionText({ title, index }: { title: string; index: string }) {
-  const { data, loading } = useAsync(() => sectionParagraphs(title, index, 6), [title, index])
+  const { data, loading, error, retry } = useAsync(() => sectionParagraphs(title, index, 6), [title, index])
   if (loading) return <Spinner />
+  if (error) return <div className="mt-3"><WikiOffline onRetry={retry} /></div>
   return (
     <div className="mt-3 rounded-2xl bg-white/[0.04] p-4 animate-fade-up">
       {(data ?? []).map((p, i) => (

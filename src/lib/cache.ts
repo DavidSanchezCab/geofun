@@ -33,6 +33,55 @@ export interface CacheOptions {
   swr?: boolean
 }
 
+/** El servidor contestó, pero con un error. Sirve para distinguir «no existe» (404) de «no pude preguntar». */
+export class HttpError extends Error {
+  readonly status: number
+  constructor(status: number, host: string) {
+    super(`HTTP ${status} (${host})`)
+    this.status = status
+  }
+}
+
+/** Cuánto se espera a que una fuente empiece a contestar. */
+const FIRST_BYTE_MS = 20_000
+/** Wikidata piensa la consulta entera antes de mandar nada, y ella misma la corta al minuto. */
+const SPARQL_FIRST_BYTE_MS = 65_000
+/** Cuánto puede quedarse quieta una descarga ya empezada. */
+const STALL_MS = 20_000
+
+/** Baja un texto y corta si la fuente deja de avanzar. No hay límite de duración total: un archivo de varios MB
+ * en una red lenta puede tardar lo que haga falta mientras siga llegando algo. */
+async function download(url: string, init?: RequestInit): Promise<string> {
+  const host = new URL(url, globalThis.location?.href).hostname
+  const ctrl = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const wait = (ms: number) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => ctrl.abort(new Error(`${host} dejó de responder`)), ms)
+  }
+  try {
+    wait(host === 'query.wikidata.org' ? SPARQL_FIRST_BYTE_MS : FIRST_BYTE_MS)
+    const res = await fetch(url, { ...init, signal: ctrl.signal })
+    if (!res.ok) {
+      ctrl.abort() // el cuerpo del error no interesa
+      throw new HttpError(res.status, host)
+    }
+    wait(STALL_MS)
+    if (!res.body) return await res.text()
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return text + decoder.decode()
+      text += decoder.decode(value, { stream: true })
+      wait(STALL_MS)
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function cachedJson<T>(url: string, opts: CacheOptions = {}): Promise<T> {
   const key = cacheUrl(opts.key ?? url)
   if (memory.has(key)) return memory.get(key) as T
@@ -43,9 +92,7 @@ export async function cachedJson<T>(url: string, opts: CacheOptions = {}): Promi
     const ttl = opts.ttl ?? 7 * DAY
     const cache = await openCache()
     const fromNetwork = async () => {
-      const res = await fetch(url, opts.init)
-      if (!res.ok) throw new Error(`HTTP ${res.status} (${new URL(url, globalThis.location?.href).hostname})`)
-      const text = await res.text()
+      const text = await download(url, opts.init)
       const data = JSON.parse(text)
       memory.set(key, data)
       if (cache) {
