@@ -72,6 +72,12 @@ describe('artículo de cada respuesta', () => {
     expect(q.wiki).toBe('Santa Rosa (La Pampa)')
   })
 
+  it('una provincia sin artículo conocido no abre uno por el nombre', async () => {
+    const ubicar = (await jugar('provincias', 10, 'GRD')).find((q) => q.kind === 'map')!
+    expect(ubicar.answer).toBe('La Pampa')
+    expect(ubicar.wiki).toBeUndefined()
+  })
+
   it('sin la bandera se abre el país, y sin Wikidata no se adivina por el nombre', async () => {
     caidas.add('wbgetclaims')
     expect((await jugar('banderas'))[0].wiki).toBe('Granada (país)')

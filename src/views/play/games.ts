@@ -305,7 +305,7 @@ export const GAMES: GameDef[] = [
           prompt: `Encontrá: ${prov.name}`,
           detail: f.properties.name,
           answer: prov.name,
-          wiki: prov.article ?? prov.name,
+          wiki: prov.article,
           hitLayers: ['admin1-fill'],
           hints: prov.capital ? [`Su capital es ${prov.capital}.`] : [],
           evaluate: (hit, lngLat) => {
@@ -346,7 +346,7 @@ export const GAMES: GameDef[] = [
         accepted: c.allRivers,
         rivals: rivers,
         answer: c.river,
-        wiki: c.riverArticle ?? c.river,
+        wiki: c.riverArticle,
         onShow: () => void flyTo(c.coord, 4, { sound: false }),
         onReveal: () => {
           void flyTo(c.coord, 12)
