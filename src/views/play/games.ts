@@ -1,10 +1,10 @@
 // Juegos: cada uno arma sus preguntas con datos que se consultan en el momento.
 import type { MapGeoJSONFeature } from 'maplibre-gl'
-import { geoBounds, geoCentroid } from 'd3-geo'
-import type { Feature, Geometry } from 'geojson'
+import { geoArea, geoBounds, geoCentroid } from 'd3-geo'
+import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import { distanceKm, distanceToFeatureKm, fitBoundsOf, flagUrl, hasFlag, homeCountry, loadCountries, NE, type CountryFeature } from '../../lib/geo'
 import { loadAdmin1 } from '../../lib/admin1'
-import { cityRivers, famousEvents } from '../../lib/wikidata'
+import { cityRivers, eswikiTitles, famousEvents, flagQids, subdivisions } from '../../lib/wikidata'
 import { conceptQids, examplesOf } from '../../lib/landforms'
 import { CONCEPTS, CONCEPT_BY_ID, PLAYABLE_GROUPS } from '../../data/landforms'
 import { cachedJson, DAY, withTimeout } from '../../lib/cache'
@@ -71,6 +71,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 const optionsFrom = (correct: string, pool: string[], n = 4) =>
   shuffle([correct, ...sample(Array.from(new Set(pool)).filter((x) => normalize(x) !== normalize(correct)), n - 1)])
 
+/** El mapa trae algún nombre con un punto de más («mar de Chukotka.»). */
+const seaName = (raw: string) => raw.replace(/[\s.]+$/, '')
+
 /** Letras de un nombre, sin contar espacios ni guiones («Costa Rica» tiene 9). */
 const letters = (name: string) => name.replace(/[\s\-'’.]/g, '').length
 
@@ -78,12 +81,18 @@ function countryPool(all: CountryFeature[], filter: string) {
   return filter === 'todos' ? all : all.filter((f) => f.properties.continents.includes(filter))
 }
 
+/** Cuánto se espera un dato que solo sirve para la ficha de después de responder. */
+const ARTICLE_TIMEOUT_MS = 5000
+
+/** Si Wikidata no contesta a tiempo se juega sin ficha: mejor eso que abrir por el nombre el artículo equivocado. */
+const articlesFor = (qids: string[]) => withTimeout(eswikiTitles(qids), ARTICLE_TIMEOUT_MS).catch(() => new Map<string, string>())
+
 async function continentFilters() {
   const idx = await loadCountries()
   return [{ id: 'todos', label: '🌍 Todo el mundo' }, ...idx.continents.map((c) => ({ id: c, label: c }))]
 }
 
-function boundsOf(f: Feature<Geometry>): [[number, number], [number, number]] {
+function boundsOf(f: Feature<Geometry> | FeatureCollection): [[number, number], [number, number]] {
   const [[w, s], [e, n]] = geoBounds(f)
   return fitBoundsOf([w, s, e, n])
 }
@@ -115,7 +124,9 @@ export const GAMES: GameDef[] = [
     make: async ({ count, filter }) => {
       const idx = await loadCountries()
       const pool = countryPool(idx.quiz, filter)
-      return sample(pool, count).map((f) => {
+      const chosen = sample(pool, count)
+      const articles = await articlesFor(chosen.map((f) => f.properties.qid))
+      return chosen.map((f) => {
         const p = f.properties
         const neighbors = Array.from(idx.neighbors.get(p.id) ?? []).map((n) => idx.byId.get(n)?.properties.name).filter(Boolean)
         return {
@@ -124,7 +135,7 @@ export const GAMES: GameDef[] = [
           prompt: `Encontrá: ${p.name}`,
           detail: p.continents.join(' · '),
           answer: p.name,
-          wiki: p.name,
+          wiki: articles.get(p.qid),
           hitLayers: ['countries-hit'],
           hints: [
             p.continents.length ? `Está en ${p.continents.join(' y ')}.` : '',
@@ -182,7 +193,7 @@ export const GAMES: GameDef[] = [
             accepted: p.alt,
             rivals: countryNames,
             answer: p.name,
-            wiki: cap.name,
+            wiki: cap.article,
             onReveal: goTo,
           }
         }
@@ -196,7 +207,7 @@ export const GAMES: GameDef[] = [
           accepted: p.capitals.flatMap((c) => c.names),
           rivals: capitalNames,
           answer: p.capitals.map((c) => c.name).join(' / '),
-          wiki: cap.name,
+          wiki: cap.article,
           hints: [`Empieza con «${cap.name[0]}».`, `Tiene ${letters(cap.name)} letras.`],
           onReveal: goTo,
         }
@@ -218,7 +229,11 @@ export const GAMES: GameDef[] = [
       const idx = await loadCountries()
       const pool = countryPool(idx.quiz, filter).filter((f) => hasFlag(f.properties.iso2))
       const names = pool.map((f) => f.properties.name)
-      return sample(pool, count).map((f) => ({
+      const chosen = sample(pool, count)
+      const qids = chosen.map((f) => f.properties.qid)
+      const flags = await withTimeout(flagQids(qids), ARTICLE_TIMEOUT_MS).catch(() => new Map<string, string>())
+      const articles = await articlesFor([...flags.values(), ...qids])
+      return chosen.map((f) => ({
         key: f.properties.id,
         kind: 'text' as const,
         prompt: '¿De qué país es esta bandera?',
@@ -227,7 +242,8 @@ export const GAMES: GameDef[] = [
         accepted: f.properties.alt,
         rivals: names,
         answer: f.properties.name,
-        wiki: `Bandera de ${f.properties.name}`,
+        // El artículo de la bandera y, si no hay, el del país.
+        wiki: articles.get(flags.get(f.properties.qid) ?? '') ?? articles.get(f.properties.qid),
         hints: [`Está en ${f.properties.continents.join(' y ') || 'el mundo'}.`, `Empieza con «${f.properties.name[0]}».`],
         onReveal: () => fitCountry(f),
       }))
@@ -264,6 +280,9 @@ export const GAMES: GameDef[] = [
       void fitBounds(boundsOf(f), { maxZoom: 6, sound: false, area: askArea() })
       const withCap = data.provinces.filter((p) => p.capital)
       const capNames = withCap.map((p) => p.capital!)
+      // El artículo de cada capital sale de la misma consulta que ya usó loadAdmin1 (queda guardada).
+      const subs = await withTimeout(subdivisions(f.properties.qid), ARTICLE_TIMEOUT_MS).catch(() => [])
+      const capArticles = new Map(subs.map((s) => [s.qid, s.capitalArticle]))
       return sample(data.provinces, Math.min(count, data.provinces.length)).map((prov, i) => {
         if (i % 2 === 1 && prov.capital) {
           return {
@@ -274,7 +293,7 @@ export const GAMES: GameDef[] = [
             accepted: [prov.capital, ...(prov.capitalAlt ?? [])],
             rivals: capNames,
             answer: prov.capital,
-            wiki: prov.capital,
+            wiki: capArticles.get(prov.qid ?? ''),
             onShow: () => setFeatureFlag('admin1', prov.key, 'quiz', 'ok'),
             // La provincia puede ser chica o estar lejos (Islas Marianas del Norte): el mapa va hasta ella.
             reveal: { bounds: boundsOf(prov.feature), label: prov.capitalCoord ?? prov.label, name: prov.capital },
@@ -390,28 +409,38 @@ export const GAMES: GameDef[] = [
     hover: ['marine-hit'],
     source: 'Natural Earth',
     make: async ({ count }) => {
-      type P = { name_es?: string; name?: string; featurecla?: string; scalerank?: number }
+      type P = { name_es?: string; name?: string; featurecla?: string; scalerank?: number; wikidataid?: string }
       const fc = await cachedJson<{ features: Feature<Geometry, P>[] }>(`${NE}/ne_50m_geography_marine_polys.geojson`, { ttl: 60 * DAY })
-      const pool = fc.features.filter((f) => f.properties.name_es && f.properties.featurecla !== 'ocean')
-      return sample(pool, count).map((f) => {
-        const name = f.properties.name_es!
+      // Una pregunta por nombre: un mar puede venir en varios polígonos («Gran barrera de coral») y vale cualquiera.
+      const byName = new Map<string, Feature<Geometry, P>[]>()
+      for (const f of fc.features) {
+        if (!f.properties.name_es || f.properties.featurecla === 'ocean') continue
+        const name = seaName(f.properties.name_es)
+        byName.set(name, [...(byName.get(name) ?? []), f])
+      }
+      const chosen = sample(Array.from(byName), count)
+      const articles = await articlesFor(chosen.flatMap(([, parts]) => parts.map((f) => f.properties.wikidataid ?? '')))
+      return chosen.map(([name, parts]) => {
+        const centers = parts.map((f) => geoCentroid(f) as [number, number])
+        const areas = parts.map((f) => geoArea(f))
+        const isName = (raw: unknown) => typeof raw === 'string' && seaName(raw) === name
         return {
           key: name,
           kind: 'map' as const,
           prompt: `Encontrá: ${name}`,
           answer: name,
-          wiki: name,
+          wiki: parts.map((f) => articles.get(f.properties.wikidataid ?? '')).find(Boolean),
           hitLayers: ['marine-hit'],
           evaluate: (hit, lngLat) => {
-            const hitName = (hit?.properties?.name_es as string | undefined) ?? undefined
-            const ok = hitName === name
+            const raw = hit?.properties?.name_es as string | undefined
+            const ok = isName(raw)
             if (hit?.id !== undefined) setFeatureFlag('marine', hit.id, 'quiz', ok ? 'ok' : 'bad')
-            const center = geoCentroid(f) as [number, number]
+            const center = centers.reduce((a, b) => (distanceKm(lngLat, b) < distanceKm(lngLat, a) ? b : a))
             if (!ok) setQuizLine(lngLat, center)
-            return { ok, guess: hitName, km: ok ? 0 : distanceKm(lngLat, center) }
+            return { ok, guess: raw && seaName(raw), km: ok ? 0 : distanceKm(lngLat, center) }
           },
-          isTarget: (hit) => hit.properties?.name_es === name,
-          reveal: { bounds: boundsOf(f), label: geoCentroid(f) as [number, number] },
+          isTarget: (hit) => isName(hit.properties?.name_es),
+          reveal: { bounds: boundsOf({ type: 'FeatureCollection', features: parts }), label: centers[areas.indexOf(Math.max(...areas))] },
         }
       })
     },

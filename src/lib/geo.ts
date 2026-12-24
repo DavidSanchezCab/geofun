@@ -12,6 +12,7 @@ export interface Capital {
   name: string
   names: string[] // en español primero, después otros nombres aceptados
   coord: [number, number] | null
+  article?: string // título exacto en Wikipedia («Victoria (Seychelles)»); `name` va sin la aclaración
 }
 
 export interface CountryProps {
@@ -87,7 +88,7 @@ async function countryMeta(qids: string[]): Promise<Map<string, Meta>> {
       const prev = m.capitals.get(key)
       // Primero el título del artículo de Wikipedia, que está más vigilado que la etiqueta (ver displayName).
       const names = [displayName(undefined, r.capArt), r.capEs, r.capEn].filter((x): x is string => !!x)
-      if (!prev && names.length) m.capitals.set(key, { name: names[0], names: Array.from(new Set(names)), coord: parsePoint(r.capCoord) })
+      if (!prev && names.length) m.capitals.set(key, { name: names[0], names: Array.from(new Set(names)), coord: parsePoint(r.capCoord), article: r.capArt })
       else if (prev && !prev.coord) prev.coord = parsePoint(r.capCoord)
     }
   }
