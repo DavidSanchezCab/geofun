@@ -3,7 +3,7 @@ import { navigate, useStore, type View } from '../store'
 import { play } from '../lib/sound'
 import { clearCache, storageUsage } from '../lib/cache'
 import { fitBoundsOf, loadCountries, type CountryFeature } from '../lib/geo'
-import { normalize } from '../lib/text'
+import { searchCountries } from '../lib/country-search'
 import type { ThemePref } from '../lib/theme'
 import { searchTitles, type SearchHit } from '../lib/wiki'
 import { fitBounds, selectCountry } from '../map/core'
@@ -37,6 +37,8 @@ export function TopBar() {
         {NAV.map((n) => (
           <button
             key={n.id}
+            title={n.label}
+            aria-label={n.label}
             onClick={() => {
               play('click')
               navigate(n.id)
@@ -47,11 +49,11 @@ export function TopBar() {
             }`}
           >
             <span aria-hidden>{n.icon}</span>
-            <span className="hidden sm:inline">{n.label}</span>
+            <span className="hidden lg:inline">{n.label}</span>
           </button>
         ))}
       </nav>
-      <div className="pointer-events-auto ml-auto flex items-center gap-2">
+      <div className="pointer-events-auto ml-auto flex min-w-0 items-center gap-2">
         <GlobalSearch />
         <SettingsButton />
       </div>
@@ -65,41 +67,29 @@ function GlobalSearch() {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [results, setResults] = useState<Result[]>([])
+  const [message, setMessage] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pending = useRef<{ enter: boolean } | null>(null)
   const [active, setActive] = useState(0)
   const box = useRef<HTMLDivElement>(null)
   const openPanel = useStore((s) => s.openPanel)
 
-  useEffect(() => {
-    const text = q.trim()
-    if (text.length < 2) {
-      setResults([])
-      return
-    }
-    let alive = true
-    const t = setTimeout(async () => {
-      const idx = await loadCountries().catch(() => null)
-      const n = normalize(text)
-      // «%%%», «????» o un emoji quedan vacíos al normalizar, y un texto vacío coincide con cualquier país.
-      const countries: Result[] = (n ? (idx?.fc.features ?? []) : [])
-        .filter((f) => f.properties.alt.some((a) => normalize(a).startsWith(n)) || normalize(f.properties.name).includes(n))
-        .slice(0, 4)
-        .map((f) => ({ kind: 'country', f }))
-      if (alive) setResults(countries)
-      const hits = await searchTitles(text, 6)
-      if (alive) {
-        const names = new Set(countries.map((c) => (c.kind === 'country' ? c.f.properties.name : '')))
-        setResults([...countries, ...hits.filter((h) => !names.has(h.title)).map((hit) => ({ kind: 'wiki' as const, hit }))])
-        setActive(0)
-      }
-    }, 220)
-    return () => {
-      alive = false
-      clearTimeout(t)
-    }
-  }, [q])
+  const reset = (value: string) => {
+    clearTimeout(timer.current)
+    pending.current = null
+    setQ(value)
+    setResults([])
+    setMessage('')
+    setActive(0)
+  }
+
+  const close = () => {
+    if (pending.current) pending.current.enter = false
+    setOpen(false)
+  }
 
   useEffect(() => {
-    const onDoc = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
+    const onDoc = (e: MouseEvent) => !box.current?.contains(e.target as Node) && close()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '/' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
         e.preventDefault()
@@ -109,6 +99,8 @@ function GlobalSearch() {
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
     return () => {
+      clearTimeout(timer.current)
+      pending.current = null
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('keydown', onKey)
     }
@@ -117,7 +109,7 @@ function GlobalSearch() {
   const choose = async (r: Result) => {
     play('open')
     setOpen(false)
-    setQ('')
+    reset('')
     if (r.kind === 'country') {
       navigate('explorar')
       const idx = await loadCountries()
@@ -130,30 +122,70 @@ function GlobalSearch() {
     }
   }
 
+  const search = async (text: string, enter = false) => {
+    const request = { enter }
+    pending.current = request
+    const idx = await loadCountries().catch(() => null)
+    if (pending.current !== request) return
+    const matches = searchCountries(idx?.fc.features ?? [], text)
+    const countries: Result[] = matches.map((f) => ({ kind: 'country', f }))
+    if (request.enter && countries.length) return choose(countries[0])
+    setResults(countries)
+
+    const hits = await searchTitles(text, 6).catch(() => null)
+    if (pending.current !== request) return
+    pending.current = null
+    const names = new Set(matches.map((f) => f.properties.name))
+    const articles: Result[] = (hits ?? []).filter((h) => !names.has(h.title)).map((hit) => ({ kind: 'wiki', hit }))
+    const all = [...countries, ...articles]
+    if (request.enter && all.length) return choose(all[0])
+    setResults(all)
+    if (!all.length) {
+      setMessage(hits ? `No encontré nada para «${text}»` : 'No pude buscar en Wikipedia. Fijate si tenés conexión.')
+    }
+  }
+
+  const submit = () => {
+    if (results[active]) return void choose(results[active])
+    if (q.trim().length < 2) return
+    setOpen(true)
+    // Si ya está buscando este texto, alcanza con avisarle que abra el primer resultado.
+    if (pending.current) {
+      pending.current.enter = true
+    } else {
+      clearTimeout(timer.current)
+      setMessage('')
+      void search(q.trim(), true)
+    }
+  }
+
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative min-w-0">
       <div className="glass flex items-center gap-2 rounded-2xl px-3 py-1.5">
         <span aria-hidden className="hidden text-slate-400 sm:inline">🔎</span>
         <input
           value={q}
           onChange={(e) => {
-            setQ(e.target.value)
+            const text = e.target.value.trim()
+            reset(e.target.value)
+            if (text.length >= 2) timer.current = setTimeout(() => void search(text), 220)
             setOpen(true)
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') setActive((a) => Math.min(a + 1, results.length - 1))
+            if (e.key === 'ArrowDown' && results.length) setActive((a) => Math.min(a + 1, results.length - 1))
             else if (e.key === 'ArrowUp') setActive((a) => Math.max(a - 1, 0))
-            else if (e.key === 'Enter' && results[active]) void choose(results[active])
-            else if (e.key === 'Escape') setOpen(false)
+            else if (e.key === 'Enter') submit()
+            else if (e.key === 'Escape') close()
           }}
           placeholder="Buscá un país, río, ciudad…"
           aria-label="Buscar"
-          className="w-16 bg-transparent text-sm text-white outline-none placeholder:text-slate-500 sm:w-40 lg:w-56"
+          className="w-16 min-w-0 bg-transparent text-sm text-white outline-none placeholder:text-slate-500 sm:w-40 lg:w-56"
         />
       </div>
-      {open && results.length > 0 && (
-        <ul className="glass absolute right-0 mt-2 max-h-[70vh] w-[min(20rem,calc(100vw-1rem))] overflow-y-auto rounded-2xl p-1.5 animate-fade-up" role="listbox">
+      {open && (results.length > 0 || message) && (
+        <ul className="glass absolute right-0 mt-2 max-h-[70vh] w-[min(20rem,calc(100vw-4rem))] overflow-y-auto rounded-2xl p-1.5 animate-fade-up" role="listbox">
+          {message && <li role="status" className="wrap-anywhere px-2.5 py-2 text-sm text-slate-300">{message}</li>}
           {results.map((r, i) => (
             <li key={r.kind === 'country' ? `c-${r.f.properties.id}` : `w-${r.hit.title}`}>
               <button
@@ -260,7 +292,7 @@ function SettingsButton() {
     }
   }, [open])
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative shrink-0">
       <button
         onClick={() => {
           play('click')
