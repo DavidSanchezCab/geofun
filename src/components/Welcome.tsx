@@ -16,17 +16,27 @@ export function Welcome() {
   const mapReady = useStore((s) => s.mapReady)
   const open = useStore((s) => s.welcome)
   const closeWelcome = useStore((s) => s.closeWelcome)
-  const [dataReady, setDataReady] = useState(false)
+  const [data, setData] = useState<'cargando' | 'lista' | 'fallo'>('cargando')
 
   useEffect(() => {
     let alive = true
     loadCountries()
-      .then(() => alive && setDataReady(true))
-      .catch(() => alive && setDataReady(true))
+      .then(() => alive && setData('lista'))
+      .catch(() => alive && setData('fallo'))
     return () => {
       alive = false
     }
   }, [])
+
+  // El mapa pide los países una sola vez, al nacer. Por eso, cuando por fin bajan (y ya quedaron guardados),
+  // se recarga la página: así nace de nuevo con todo. Recargar antes, sin red, dejaría sin app a quien prueba.
+  const retry = () => {
+    play('click')
+    setData('cargando')
+    loadCountries()
+      .then(() => location.reload())
+      .catch(() => setData('fallo'))
+  }
 
   const close = (then?: () => void) => {
     play('streak')
@@ -34,9 +44,21 @@ export function Welcome() {
     then?.()
   }
 
-  const loading = !mapReady || !dataReady
+  const failed = data === 'fallo'
+  const loading = !failed && (!mapReady || data === 'cargando')
   return (
     <>
+      {failed && view === 'explorar' && (
+        <div className="fixed inset-x-4 top-20 z-30 mx-auto max-w-md" role="alert">
+          <div className="glass rounded-3xl p-5 text-center animate-pop">
+            <p className="font-display text-xl font-bold text-white">No pude descargar los países</p>
+            <p className="mt-1 text-sm text-slate-300">Sin ellos el globo queda vacío. Revisá la conexión y probá de nuevo.</p>
+            <button className="btn-primary mt-4" onClick={retry}>
+              Reintentar
+            </button>
+          </div>
+        </div>
+      )}
       {loading && view === 'explorar' && (
         <div className="pointer-events-none fixed left-1/2 top-20 z-30 -translate-x-1/2">
           <div className="glass flex items-center gap-2 rounded-full px-4 py-1.5 text-sm text-slate-200">
@@ -44,7 +66,7 @@ export function Welcome() {
           </div>
         </div>
       )}
-      {open && view === 'explorar' && !loading && (
+      {open && view === 'explorar' && !loading && !failed && (
         <div className="fixed inset-0 z-40 grid place-items-center bg-ink-950/40 px-4" role="dialog" aria-modal="true" aria-labelledby="bienvenida">
           <div className="glass w-full max-w-md rounded-3xl p-6 animate-pop">
             <p className="text-4xl" aria-hidden>👋</p>
