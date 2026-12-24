@@ -32,10 +32,10 @@ export default function WikiView() {
                 <button className="mb-3 text-sm font-semibold text-mar hover:underline" onClick={() => navigate('wiki')}>
                   ← Volver
                 </button>
-                <ConceptDetail id={param.slice(GLOSARIO.length)} />
+                <ConceptDetail key={param} id={param.slice(GLOSARIO.length)} />
               </div>
             )}
-            {param && !param.startsWith(GLOSARIO) && <Article title={param} />}
+            {param && !param.startsWith(GLOSARIO) && <Article key={param} title={param} />}
           </div>
         </div>
       </div>
