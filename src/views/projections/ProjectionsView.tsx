@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { geoArea, geoCentroid, geoCircle, geoGraticule10, geoPath, geoProjection, geoRotation, type GeoProjection } from 'd3-geo'
+import { geoArea, geoCentroid, geoCircle, geoGraticule10, geoMercatorRaw, geoPath, geoProjection, geoRotation, type GeoProjection } from 'd3-geo'
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson'
 import { PRESERVES, PROJECTIONS, PROJECTION_BY_ID, type ProjectionDef } from '../../data/projections'
 import { projectionMeta, type ProjectionMeta } from '../../lib/projections'
@@ -63,6 +63,12 @@ function useCanvasSize(ref: React.RefObject<HTMLDivElement | null>, ratio = 0.55
     return () => ro.disconnect()
   }, [ref, ratio])
   return size
+}
+
+// El dibujo usa píxeles lógicos, aunque el canvas se muestre a otra escala.
+function canvasPoint(e: React.PointerEvent<HTMLCanvasElement>, w: number, h: number): [number, number] {
+  const r = e.currentTarget.getBoundingClientRect()
+  return [((e.clientX - r.left) * w) / r.width, ((e.clientY - r.top) * h) / r.height]
 }
 
 function makeProjection(def: ProjectionDef, from: ProjectionDef | null, t: number): GeoProjection {
@@ -186,7 +192,7 @@ function ProjectionExplorer() {
   const fam = PRESERVES[def.preserves]
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[230px_1fr]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[230px_minmax(0,1fr)]">
       <div className="glass max-h-[70vh] overflow-y-auto rounded-3xl p-2">
         {!meta && <Spinner label="Leyendo Wikidata…" />}
         {(Object.keys(PRESERVES) as (keyof typeof PRESERVES)[]).map((k) => {
@@ -210,20 +216,22 @@ function ProjectionExplorer() {
           )
         })}
       </div>
-      <div className="space-y-4">
-        <div ref={wrap} className="glass relative overflow-hidden rounded-3xl p-2">
+      <div className="min-w-0 space-y-4">
+        <div ref={wrap} className="glass min-w-0 relative overflow-hidden rounded-3xl p-2">
           <canvas
             ref={canvas}
-            style={{ width: w, height: h }}
-            className="cursor-grab touch-none active:cursor-grabbing"
+            style={{ aspectRatio: `${w} / ${h}` }}
+            className="block h-auto w-full cursor-grab touch-none active:cursor-grabbing"
             onPointerDown={(e) => {
-              ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
-              drag.current = { x: e.clientX, y: e.clientY, r: rotate }
+              e.currentTarget.setPointerCapture(e.pointerId)
+              const [x, y] = canvasPoint(e, w, h)
+              drag.current = { x, y, r: rotate }
             }}
             onPointerMove={(e) => {
               if (!drag.current) return
-              const dx = e.clientX - drag.current.x
-              const dy = e.clientY - drag.current.y
+              const [x, y] = canvasPoint(e, w, h)
+              const dx = x - drag.current.x
+              const dy = y - drag.current.y
               setRotate([drag.current.r[0] + dx * 0.4, Math.max(-90, Math.min(90, drag.current.r[1] - dy * 0.4))])
             }}
             onPointerUp={() => (drag.current = null)}
@@ -248,8 +256,8 @@ function ProjectionInfo({ meta, famLabel, famColor, famQid }: { meta?: Projectio
   const { data: famMeta } = useAsync(() => projectionMeta([famQid], { parentArticle: true }), [famQid])
   const fam = famMeta?.get(famQid)
   return (
-    <div className="grid gap-4 md:grid-cols-[1fr_280px]">
-      <div className="glass rounded-3xl p-5">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="glass min-w-0 wrap-anywhere rounded-3xl p-5">
         {meta ? (
           <>
             <h2 className="font-display text-3xl font-bold text-white">{meta.label}</h2>
@@ -263,7 +271,7 @@ function ProjectionInfo({ meta, famLabel, famColor, famQid }: { meta?: Projectio
           <Spinner />
         )}
       </div>
-      <div className="glass rounded-3xl p-5">
+      <div className="glass min-w-0 wrap-anywhere rounded-3xl p-5">
         <p className="text-xs font-bold uppercase tracking-widest" style={{ color: accentText(famColor) }}>
           Familia: {famLabel}
         </p>
@@ -302,6 +310,13 @@ function moveFeature(f: CountryFeature, to: [number, number]): Feature<Polygon |
   return { type: 'Feature', properties: {}, geometry }
 }
 
+function clampedMercator(l: number, ph: number) {
+  const lim = (84 * Math.PI) / 180
+  return geoMercatorRaw(l, Math.max(-lim, Math.min(lim, ph)))
+}
+// D3 necesita la inversa para pasar del punto que se toca a las coordenadas del mapa.
+clampedMercator.invert = geoMercatorRaw.invert
+
 function TrueSize() {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -313,10 +328,7 @@ function TrueSize() {
   const dragging = useRef<number | null>(null)
 
   const projection = useMemo(() => {
-    const p = geoProjection((l, ph) => {
-      const lim = (84 * Math.PI) / 180
-      return [l, Math.log(Math.tan(Math.PI / 4 + Math.max(-lim, Math.min(lim, ph)) / 2))]
-    })
+    const p = geoProjection(clampedMercator)
     p.fitExtent([[0, 0], [w, h]], { type: 'MultiPoint', coordinates: [[-180, -60], [180, 78]] } as never)
     return p
   }, [w, h])
@@ -390,24 +402,22 @@ function TrueSize() {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
-      <div ref={wrap} className="glass overflow-hidden rounded-3xl p-2">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div ref={wrap} className="glass min-w-0 overflow-hidden rounded-3xl p-2">
         <canvas
           ref={canvas}
-          style={{ width: w, height: h }}
-          className="cursor-grab touch-none active:cursor-grabbing"
+          style={{ aspectRatio: `${w} / ${h}` }}
+          className="block h-auto w-full cursor-grab touch-none active:cursor-grabbing"
           onPointerDown={(e) => {
-            const r = (e.target as HTMLElement).getBoundingClientRect()
-            const i = pick(e.clientX - r.left, e.clientY - r.top)
+            const i = pick(...canvasPoint(e, w, h))
             if (i === null) return
-            ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+            e.currentTarget.setPointerCapture(e.pointerId)
             dragging.current = i
             play('tick')
           }}
           onPointerMove={(e) => {
             if (dragging.current === null) return
-            const r = (e.target as HTMLElement).getBoundingClientRect()
-            const ll = projection.invert?.([e.clientX - r.left, e.clientY - r.top])
+            const ll = projection.invert?.(canvasPoint(e, w, h))
             if (!ll) return
             const i = dragging.current
             setPlaced((prev) => prev.map((p, k) => (k === i ? { ...p, center: [ll[0], Math.max(-75, Math.min(80, ll[1]))] } : p)))
@@ -419,7 +429,7 @@ function TrueSize() {
           aria-label="Mapa de Mercator: arrastrá los países para comparar su tamaño real"
         />
       </div>
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <div className="glass rounded-3xl p-5">
           <h2 className="font-display text-2xl font-bold text-white">¿Qué tan grande es en realidad?</h2>
           <p className="mt-1 text-sm text-slate-300">
@@ -518,15 +528,15 @@ function ScaleExplorer() {
   }, [land, home, w, h, scale, pxPerCm])
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[1fr_320px]">
-      <div ref={wrap} className="glass relative overflow-hidden rounded-3xl p-2">
-        <canvas ref={canvas} className="block" style={{ width: w, height: h }} aria-label="Mapa a la escala elegida" />
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div ref={wrap} className="glass min-w-0 relative overflow-hidden rounded-3xl p-2">
+        <canvas ref={canvas} className="block h-auto w-full" style={{ aspectRatio: `${w} / ${h}` }} aria-label="Mapa a la escala elegida" />
         <div className="absolute bottom-4 left-4 rounded-xl bg-ink-950/80 px-3 py-2 text-xs text-white">
           <div className="h-2 border-x-2 border-b-2 border-white" style={{ width: pxPerCm * 2 }} />
           <p className="mt-1">2 cm de pantalla ≈ {fmtInt(kmPerCm * 2)} km</p>
         </div>
       </div>
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <div className="glass rounded-3xl p-5">
           <p className="font-display text-4xl font-bold text-white">1:{fmtInt(scale)}</p>
           <p className="mt-1 text-sm text-slate-300">
