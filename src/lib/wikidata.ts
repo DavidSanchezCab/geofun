@@ -91,6 +91,49 @@ export function displayName(label: string | undefined, article?: string): string
 export const articleFromUrl = (url?: string) => (url ? decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)).replace(/_/g, ' ') : undefined)
 
 // ---------------------------------------------------------------------------
+// Artículo de Wikipedia de cada ítem. Un nombre a secas puede no tener artículo o abrir otra cosa («Victoria»): el
+// título se busca por el identificador de Wikidata. Va por la API de Wikidata y no por SPARQL, que para esto es lento
+// y cuando anda mal limita a un pedido por minuto.
+
+const API = 'https://www.wikidata.org/w/api.php?format=json&origin=*'
+
+/** Título del artículo en Wikipedia en español de cada ítem, en pedidos de hasta 50. Los que no tienen no aparecen. */
+export async function eswikiTitles(qids: string[]): Promise<Map<string, string>> {
+  const ids = Array.from(new Set(qids)).filter((q) => /^Q\d+$/.test(q))
+  const out = new Map<string, string>()
+  type R = { entities: Record<string, { sitelinks?: { eswiki?: { title: string } }; redirects?: { from: string } }> }
+  for (let i = 0; i < ids.length; i += 50) {
+    const url = `${API}&action=wbgetentities&props=sitelinks&sitefilter=eswiki&ids=${ids.slice(i, i + 50).join('|')}`
+    const data = await cachedJson<R>(url, { ttl: 7 * DAY })
+    for (const [id, e] of Object.entries(data.entities)) {
+      const title = e.sitelinks?.eswiki?.title
+      // Un ítem fusionado con otro vuelve con el identificador nuevo: se anota con el que se pidió.
+      if (title) out.set(e.redirects?.from ?? id, title)
+    }
+  }
+  return out
+}
+
+/** El ítem de la bandera (P163) de cada país: la preferida y, si no hay, la primera sin fecha de fin. */
+export async function flagQids(qids: string[]): Promise<Map<string, string>> {
+  type Claim = { rank: string; mainsnak: { datavalue?: { value: { id: string } } }; qualifiers?: { P582?: unknown } }
+  const out = new Map<string, string>()
+  // De a cuatro, para no saturar Wikidata. Si la de un país falla, las demás sirven igual.
+  for (let i = 0; i < qids.length; i += 4) {
+    await Promise.all(
+      qids.slice(i, i + 4).map(async (qid) => {
+        const url = `${API}&action=wbgetclaims&property=P163&entity=${qid}`
+        const data = await cachedJson<{ claims: { P163?: Claim[] } }>(url, { ttl: 30 * DAY }).catch(() => null)
+        const current = (data?.claims.P163 ?? []).filter((c) => c.rank !== 'deprecated' && !c.qualifiers?.P582)
+        const flag = (current.find((c) => c.rank === 'preferred') ?? current[0])?.mainsnak.datavalue?.value.id
+        if (flag) out.set(qid, flag)
+      }),
+    )
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
 // Ficha de un país
 
 export interface CountryFacts {
@@ -204,6 +247,7 @@ export interface Subdivision {
   capital?: string
   capitalAlt?: string[] // otros nombres de la capital (la etiqueta de Wikidata)
   capitalCoord?: [number, number] | null
+  capitalArticle?: string // título del artículo, con la aclaración entre paréntesis si la tiene
   population?: number
   article?: string
   types: string[] // qué es según Wikidata ("provincia de Argentina", "estado de México"…)
@@ -246,6 +290,7 @@ export async function subdivisions(countryQid: string): Promise<Subdivision[]> {
       capital,
       capitalAlt: capital && !isQidLabel(r.capLabel) && r.capLabel !== capital ? [r.capLabel] : undefined,
       capitalCoord: parsePoint(r.coord),
+      capitalArticle: articleFromUrl(r.capArt),
       population: pop,
       article: art,
     })
