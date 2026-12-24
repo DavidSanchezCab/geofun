@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { GeoJSONSource } from 'maplibre-gl'
 import { getRecord, navigate, saveRecord, useStore } from '../../store'
 import { ErrorNote, Kbd, Spinner, useAsync, WikiCard } from '../../components/ui'
 import { clearGameMarks, GAME_BY_ID, GAMES, yearScore, type GameDef, type Question } from './games'
@@ -8,6 +9,7 @@ import {
   fitBounds,
   focusCountry,
   getCamera,
+  getMap,
   onMapClick,
   pulseAt,
   queryAt,
@@ -23,12 +25,35 @@ import {
   type ScreenArea,
 } from '../../map/core'
 
+// Una sola partida por pestaña. La promesa también se conserva si salimos en plena carga.
+interface Run {
+  param: string
+  filter: string
+  count: number
+  mode: 'elegir' | 'escribir'
+  batch: ReturnType<typeof makeQuestions>
+  resumed?: boolean
+  camera?: Camera | null
+  i: number
+  results: Result[]
+  hintsUsed: number
+  streak: number
+  typed: string
+  year?: number | ''
+}
+
+let activeRun: Run | null = null
+const PAUSE_MS = 400
+const shortScreen = '[@media(max-height:520px)]:max-h-[calc(100dvh-8rem)] [@media(max-height:520px)]:w-[32vw] [@media(max-height:520px)]:overflow-y-auto [@media(max-height:520px)]:wrap-anywhere'
+
 export default function PlayView() {
   const param = useStore((s) => s.param)
-  const [gameId, filterFromParam] = (param ?? '').split(':')
+  // La barra lleva a #/jugar sin indicar un juego. Un enlace a otro juego abre su configuración.
+  const target = param ?? activeRun?.param ?? ''
+  const [gameId, filterFromParam] = target.split(':')
   const game = GAME_BY_ID.get(gameId)
   if (!game) return <GameMenu />
-  return <GameSetup key={param} game={game} initialFilter={filterFromParam} />
+  return <GameSetup key={target} param={param} game={game} initialFilter={filterFromParam} />
 }
 
 function GameMenu() {
@@ -56,7 +81,7 @@ function GameMenu() {
                 <span className="text-4xl" aria-hidden>{g.emoji}</span>
                 <h2 className="mt-2 font-display text-xl font-bold text-white">{g.title}</h2>
                 <p className="mt-1 text-sm text-slate-300">{g.desc}</p>
-                <p className="mt-3 text-xs text-slate-500">{record ? `🏆 Récord: ${record}` : `Datos: ${g.source}`}</p>
+                <p className="mt-3 text-xs text-slate-400">{record ? `🏆 Récord: ${record}` : `Datos: ${g.source}`}</p>
               </button>
             )
           })}
@@ -66,18 +91,21 @@ function GameMenu() {
   )
 }
 
-function GameSetup({ game, initialFilter }: { game: GameDef; initialFilter?: string }) {
-  const { data: filters } = useAsync(() => (game.filters ? game.filters() : Promise.resolve([])), [game.id])
-  const [filter, setFilter] = useState(initialFilter ?? '')
-  const [count, setCount] = useState(10)
-  const [mode, setMode] = useState<'elegir' | 'escribir'>('elegir')
-  const [started, setStarted] = useState(false)
-  useEffect(() => {
-    // Sin filtro, o con uno que no existe (una dirección escrita a mano: #/jugar/donde:Narnia), va el primero.
-    if (filters?.length && !filters.some((f) => f.id === filter)) setFilter(filters[0].id)
-  }, [filters, filter])
+function GameSetup({ game, param, initialFilter }: { game: GameDef; param: string | null; initialFilter?: string }) {
+  const [run, setRun] = useState(() => (!param || activeRun?.param === param ? activeRun : null))
+  const { data: filters } = useAsync(() => (!run && param && game.filters ? game.filters() : Promise.resolve([])), [game.id, run, param])
+  const [selected, setFilter] = useState(run?.filter ?? initialFilter ?? '')
+  const [count, setCount] = useState(run?.count ?? 10)
+  const [mode, setMode] = useState<Run['mode']>(run?.mode ?? 'elegir')
+  // Sin filtro, o con uno que no existe (una dirección escrita a mano: #/jugar/donde:Narnia), va el primero.
+  const filter = filters?.length && !filters.some((f) => f.id === selected) ? filters[0].id : selected
 
-  if (started) return <GameRun game={game} filter={filter} count={count} mode={mode} onExit={() => setStarted(false)} />
+  const exit = () => {
+    activeRun = null
+    setRun(null)
+  }
+  if (run) return <GameRun game={game} run={run} onExit={exit} />
+  if (!param) return <GameMenu />
 
   return (
     <div className="fixed inset-0 z-10 grid place-items-center overflow-y-auto bg-ink-950/55 px-4 pt-20 backdrop-blur-sm">
@@ -144,12 +172,13 @@ function GameSetup({ game, initialFilter }: { game: GameDef; initialFilter?: str
           disabled={!!game.filters && !filters?.some((f) => f.id === filter)}
           onClick={() => {
             play('streak')
-            setStarted(true)
+            const batch = makeQuestions(game, count, filter)
+            setRun({ param, filter, count, mode, batch, i: 0, results: [], hintsUsed: 0, streak: 0, typed: '' })
           }}
         >
           ¡Empezar!
         </button>
-        <p className="solo-teclado mt-3 text-center text-xs text-slate-500">
+        <p className="solo-teclado mt-3 text-center text-xs text-slate-400">
           Atajos: <Kbd>1</Kbd>–<Kbd>4</Kbd> elegir · <Kbd>Enter</Kbd> confirmar/seguir · <Kbd>P</Kbd> pista
         </p>
       </div>
@@ -175,10 +204,16 @@ function touchMargin(onOther: boolean) {
 /** La parte del mapa que no tapan los carteles del juego. */
 function freeArea(top: HTMLElement | null, bottom: HTMLElement | null): ScreenArea {
   const h = window.innerHeight
+  const ask = top?.getBoundingClientRect()
+  const result = bottom?.getBoundingClientRect()
+  if (ask && result && ask.right < result.left) {
+    // En el celular acostado quedan libres el centro del mapa y el espacio para el nombre.
+    return { top: 80, bottom: 72, left: ask.right + 16, right: window.innerWidth - result.left + 16 }
+  }
   // De costado y abajo hay lugar extra para que el nombre que se pone debajo del punto no quede cortado.
   const side = window.innerWidth > 900 ? 120 : 64
-  let t = (top?.getBoundingClientRect().bottom ?? 72) + 16 // sin cartel arriba, queda la barra de la app
-  let b = h - (bottom?.getBoundingClientRect().top ?? h) + 36
+  let t = (ask?.bottom ?? 72) + 16 // sin cartel arriba, queda la barra de la app
+  let b = h - (result?.top ?? h) + 36
   const room = h - t - b
   if (room < 140) {
     const cut = (140 - room) / 2
@@ -214,24 +249,60 @@ function frameAnswer(r: Result, area: () => ScreenArea): () => void {
   return () => cancelAnimationFrame(frame)
 }
 
-function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter: string; count: number; mode: 'elegir' | 'escribir'; onExit: () => void }) {
+async function makeQuestions(game: GameDef, count: number, filter: string) {
+  const questions = await game.make({ count, filter })
+  // Provincias carga su capa en make, no en onShow. Guardamos los mismos polígonos para la vuelta.
+  if (game.id === 'provincias' && questions.length) {
+    const map = getMap()
+    const source = map?.getSource<GeoJSONSource>('admin1')
+    const focus = map?.getGlobalState().focus
+    if (source && typeof focus === 'string') {
+      const shapes = await source.getData()
+      return {
+        questions,
+        restore() {
+          setData('admin1', shapes)
+          setData('admin1-labels', null)
+          setData('admin1-capitals', null)
+          void focusCountry(focus)
+        },
+      }
+    }
+  }
+  return { questions }
+}
+
+function GameRun({ game, run, onExit }: { game: GameDef; run: Run; onExit: () => void }) {
   const setLens = useStore((s) => s.setLens)
   const openPanel = useStore((s) => s.openPanel)
-  const { data: questions, loading, error } = useAsync(() => game.make({ count, filter }), [game.id, filter, count])
-  const [i, setI] = useState(0)
-  const [results, setResults] = useState<Result[]>([])
-  const [answered, setAnswered] = useState<Result | null>(null)
-  const [hintsUsed, setHintsUsed] = useState(0)
-  const [streak, setStreak] = useState(0)
-  const [typed, setTyped] = useState('')
-  const [year, setYear] = useState<number | ''>(1800)
+  const { mode } = run
+  const { data, loading, error } = useAsync(() => run.batch, [run.batch])
+  const questions = data?.questions
+  const [i, setI] = useState(run.i)
+  const [results, setResults] = useState(run.results)
+  const answered = results[i]
+  const [hintsUsed, setHintsUsed] = useState(run.hintsUsed)
+  const [streak, setStreak] = useState(run.streak)
+  const [typed, setTyped] = useState(run.typed)
+  const [pickedYear, setYear] = useState(run.year)
+  const readyAt = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const askRef = useRef<HTMLDivElement>(null)
   const resultRef = useRef<HTMLDivElement>(null)
-  const cameraBefore = useRef<Camera | null>(null)
+  const cameraBefore = useRef<Camera | null>(run.camera ?? null)
   const q = questions?.[i]
+  const year = pickedYear ?? Math.round(((q?.yearRange?.[0] ?? 1000) + (q?.yearRange?.[1] ?? 2000)) / 2)
   const score = results.reduce((s, r) => s + r.points, 0)
   const done = !!questions && i >= questions.length
+
+  useLayoutEffect(() => {
+    activeRun = done || error ? null : { ...run, resumed: true, i, results, hintsUsed, streak, typed, year: pickedYear }
+  }, [run, done, error, i, results, hintsUsed, streak, typed, pickedYear])
+
+  // Desde que aparece cada cartel, sin reiniciar la espera al escribir o pedir una pista.
+  useLayoutEffect(() => {
+    readyAt.current = performance.now() + PAUSE_MS
+  }, [q, answered, i])
 
   // Preparar el mapa para el juego y dejarlo como estaba al salir.
   useEffect(() => {
@@ -242,6 +313,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
     void setLeanMap(true)
     setHoverMode(game.hover ?? [], false)
     return () => {
+      if (activeRun?.batch === run.batch) activeRun.camera = cameraBefore.current ?? getCamera()
       clearGameMarks()
       void setLeanMap(false)
       setLabels(true)
@@ -250,7 +322,11 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
       void focusCountry(null)
       setLens(prevLens)
     }
-  }, [game, setLens, openPanel])
+  }, [game, run, setLens, openPanel])
+
+  useEffect(() => {
+    if (run.resumed) data?.restore?.()
+  }, [run, data])
 
   // Mostrar cada pregunta.
   useEffect(() => {
@@ -258,27 +334,23 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
     clearGameMarks()
     // Si al responder la anterior el mapa fue a mostrar la respuesta, vuelve a donde estaba.
     if (cameraBefore.current) void setCamera(cameraBefore.current)
-    cameraBefore.current = null
+    if (!run.results[i]) cameraBefore.current = null
     setLabels(game.labels)
-    setTyped('')
-    setHintsUsed(0)
-    setYear(Math.round(((q.yearRange?.[0] ?? 1000) + (q.yearRange?.[1] ?? 2000)) / 2))
     q.onShow?.()
-    requestAnimationFrame(() => inputRef.current?.focus())
-  }, [q, game.labels])
+    const frame = requestAnimationFrame(() => inputRef.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [q, game.labels, run, i])
 
   const finish = useCallback(
     (r: Omit<Result, 'points'>, points?: number) => {
-      if (!q || answered) return
+      if (!q || answered || performance.now() < readyAt.current) return
+      readyAt.current = Infinity
       const pts = points ?? (r.ok ? Math.max(20, 100 - hintsUsed * 30) + Math.min(50, streak * 10) : 0)
       const res = { ...r, points: pts }
-      setAnswered(res)
       setResults((prev) => [...prev, res])
       const newStreak = r.ok ? streak + 1 : 0
       setStreak(newStreak)
       play(r.ok ? (newStreak >= 3 && newStreak % 3 === 0 ? 'streak' : 'correct') : 'wrong')
-      setLabels(true)
-      q.onReveal?.(r.ok)
     },
     [q, answered, hintsUsed, streak],
   )
@@ -287,6 +359,8 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   useEffect(() => {
     if (!q || q.kind !== 'map' || answered) return
     return onMapClick((e) => {
+      // evaluate también pinta el mapa.
+      if (performance.now() < readyAt.current) return
       const layers = q.hitLayers ?? []
       const exact = queryAt(e.point, layers)[0]
       // Un toque cerca de la respuesta cuenta (islas chicas, bordes, mapa sin zoom).
@@ -300,10 +374,14 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
   // Al responder, el mapa muestra enseguida dónde estaba la respuesta (y el toque, si fue un error),
   // en la parte que no tapan los carteles.
   useEffect(() => {
-    if (!answered || !q?.reveal) return
+    if (!answered || !q) return
+    setLabels(true)
+    q.onReveal?.(answered.ok)
+    if (!q.reveal) return
+    if (run.results[i] && !answered.ok && answered.click) setQuizLine(answered.click, q.reveal.label)
     cameraBefore.current ??= getCamera()
     return frameAnswer(answered, () => freeArea(askRef.current, resultRef.current))
-  }, [answered, q])
+  }, [answered, q, run, i])
 
   const choose = (option: string) => {
     if (!q) return
@@ -320,20 +398,27 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
     if ((!q?.year && q?.year !== 0) || year === '') return
     const [lo, hi] = q.yearRange ?? [-Infinity, Infinity]
     const guess = Math.max(lo, Math.min(hi, Math.round(year)))
-    setYear(guess)
     const pts = yearScore(guess, q.year)
     finish({ q, ok: pts >= 60, guess: fmtYear(guess), km: Math.abs(guess - q.year) }, pts)
   }
   const next = () => {
+    if (!answered || performance.now() < readyAt.current) return
+    readyAt.current = Infinity
     play('click')
-    setAnswered(null)
-    setI((x) => x + 1)
+    setTyped('')
+    setHintsUsed(0)
+    setYear(undefined)
+    setI(i + 1)
   }
 
   // Atajos de teclado.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!q) return
+      if (e.repeat) {
+        if (e.key === 'Enter') e.preventDefault()
+        return
+      }
       if (answered && e.key === 'Enter') {
         e.preventDefault()
         next()
@@ -370,15 +455,21 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
         </button>
       </Overlay>
     )
-  if (done) return <Summary game={game} results={results} score={score} onAgain={onExit} />
+  if (done) {
+    const leave = (again: boolean) => {
+      onExit()
+      navigate('jugar', again ? run.param : null)
+    }
+    return <Summary game={game} results={results} score={score} onLeave={leave} />
+  }
   if (!q) return null
 
   const progress = (i / questions.length) * 100
   return (
     <>
       {/* Pregunta */}
-      <div className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-3">
-        <div ref={askRef} className="glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 animate-fade-up" key={q.key}>
+      <div className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-3 [@media(max-height:520px)]:justify-start">
+        <div ref={askRef} className={`glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 animate-fade-up ${shortScreen}`} key={q.key}>
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>
               {game.emoji} {game.title} · {i + 1}/{questions.length}
@@ -394,7 +485,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full transition-all duration-500" style={{ width: `${progress}%`, background: game.color }} />
           </div>
-          <div className="mt-3 flex items-center gap-4">
+          <div className="mt-3 flex items-center gap-4 [@media(max-height:520px)]:flex-wrap">
             {q.image && <img src={q.image} alt="Bandera" className="h-20 w-auto rounded-lg border border-white/10 shadow-lg animate-pop" />}
             <div>
               <h2 className="font-display text-2xl font-bold leading-tight text-white">{q.prompt}</h2>
@@ -427,7 +518,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                   max={q.yearRange?.[1] ?? 2025}
                   value={year === '' ? Math.round(((q.yearRange?.[0] ?? 0) + (q.yearRange?.[1] ?? 2025)) / 2) : year}
                   onChange={(e) => setYear(Number(e.target.value))}
-                  className="flex-1 accent-sol"
+                  className="flex-1 accent-sol [@media(max-height:520px)]:min-w-0"
                   aria-label="Año"
                 />
                 <input
@@ -439,7 +530,7 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
                     // Que el mismo Enter no llegue al atajo de "Seguir" y salte la respuesta sin mostrarla.
                     e.preventDefault()
                     e.stopPropagation()
-                    submitYear()
+                    if (!e.repeat) submitYear()
                   }}
                   className="input w-28 text-center font-display text-lg"
                   aria-label="Año exacto"
@@ -476,9 +567,9 @@ function GameRun({ game, filter, count, mode, onExit }: { game: GameDef; filter:
 
       {/* Resultado */}
       {answered && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-11 z-30 flex justify-center px-3 lg:bottom-4">
-          <div ref={resultRef} className={`glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 ${answered.ok ? 'animate-pop' : 'animate-shake'}`}>
-            <div className="flex items-start justify-between gap-3">
+        <div className="pointer-events-none fixed inset-x-0 bottom-11 z-30 flex justify-center px-3 lg:bottom-4 [@media(max-height:520px)]:justify-end">
+          <div ref={resultRef} className={`glass pointer-events-auto w-full max-w-xl rounded-3xl p-4 ${shortScreen} ${answered.ok ? 'animate-pop' : 'animate-shake'}`}>
+            <div className="flex items-start justify-between gap-3 [@media(max-height:520px)]:flex-col">
               <div>
                 <p className={`font-display text-2xl font-bold ${answered.ok ? 'text-selva' : 'text-coral'}`}>
                   {answered.ok ? '¡Bien!' : q.kind === 'year' ? 'Casi…' : 'No era esa'} {answered.points > 0 && <span className="text-base text-sol">+{answered.points}</span>}
@@ -536,7 +627,7 @@ function MoreAbout({ title }: { title: string }) {
 
 function OptionGrid({ options, onChoose }: { options: string[]; onChoose: (o: string) => void }) {
   return (
-    <div className="mt-3 grid grid-cols-2 gap-2">
+    <div className="mt-3 grid grid-cols-2 gap-2 [@media(max-height:520px)]:grid-cols-1">
       {options.map((o, k) => (
         <button
           key={o}
@@ -559,7 +650,7 @@ function Overlay({ children }: { children: React.ReactNode }) {
   )
 }
 
-function Summary({ game, results, score, onAgain }: { game: GameDef; results: Result[]; score: number; onAgain: () => void }) {
+function Summary({ game, results, score, onLeave }: { game: GameDef; results: Result[]; score: number; onLeave: (again: boolean) => void }) {
   const ok = results.filter((r) => r.ok).length
   const isRecord = useMemo(() => saveRecord(game.id, score), [game.id, score])
   const missed = useMemo(() => results.filter((r) => !r.ok), [results])
@@ -602,10 +693,10 @@ function Summary({ game, results, score, onAgain }: { game: GameDef; results: Re
           </div>
         )}
         <div className="mt-5 flex gap-2">
-          <button className="btn-primary flex-1" onClick={onAgain}>
+          <button className="btn-primary flex-1" onClick={() => onLeave(true)}>
             Jugar de nuevo
           </button>
-          <button className="btn-ghost flex-1" onClick={() => navigate('jugar')}>
+          <button className="btn-ghost flex-1" onClick={() => onLeave(false)}>
             Otros juegos
           </button>
         </div>
